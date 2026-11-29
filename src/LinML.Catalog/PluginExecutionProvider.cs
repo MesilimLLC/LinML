@@ -187,6 +187,8 @@ internal sealed class PluginExecutionProvider : IExecutionProvider
 
         try
         {
+            ConfigureBackendEnvironment(library);
+
             // The wheel's bundled SONAME dependencies are not visible to the
             // native loader merely because they share the plugin directory.
             // Load them explicitly before ORT loads the plugin.
@@ -228,6 +230,31 @@ internal sealed class PluginExecutionProvider : IExecutionProvider
         {
             failureReason = $"Registering {library} failed: {ex.Message}{StaleWsl2BuildHint(library)}";
             return false;
+        }
+    }
+
+    // The QNN HTP backend locates its Hexagon skel libraries through ADSP_LIBRARY_PATH.
+    // ORT does not derive it from the plugin location and honors even an empty value it
+    // finds, so a process that leaves it unset can never create the HTP device:
+    // registration succeeds but the NPU never engages (observed on a Dragonwing QCS
+    // device, Qualcomm Linux 1.6, QNN 2.6.0). The catalog owns the install layout, so it
+    // is the natural owner of the variable; a non-empty value set by the user wins.
+    private void ConfigureBackendEnvironment(string library)
+    {
+        if (_spec.Id != ProviderId.Qnn || OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ADSP_LIBRARY_PATH")))
+        {
+            return;
+        }
+
+        string? directory = Path.GetDirectoryName(library);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Environment.SetEnvironmentVariable("ADSP_LIBRARY_PATH", directory);
         }
     }
 
