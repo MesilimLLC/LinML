@@ -4,6 +4,10 @@ All notable changes to LinML are documented here. This project follows [Semantic
 
 ## [Unreleased]
 
+### Changed
+- **ONNX Runtime 1.32.** All pins move from 1.31.0 to 1.32.0 with no managed-API breaks. Migration execution-verified on x64: cpu, cuda, and trt-rtx probes all produce bitwise-correct fixture output under the new runtime, confirming plugin-EP forward ABI compatibility for the vendored TensorRT-RTX 0.5.0 build. This unlocks the explicit compile-for-EP surface (`OrtCompileModel`, `ModelCompilationOptions`) for the compile-cache pillar and re-opens the `onnxruntime-ep-openvino` 1.7.0 evaluation, which needed the EpContextConfig family absent from 1.31.
+
+
 ## [0.6.1] - 2026-11-29
 
 ### Added

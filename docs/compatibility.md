@@ -11,7 +11,7 @@
 | glibc | 2.43 | Verified |
 | .NET SDK | 10.0.401 | Pinned |
 | .NET Runtime | 10.0.x | Required on target |
-| ONNX Runtime | 1.31.0 | Pinned |
+| ONNX Runtime | 1.32.0 | Pinned |
 | CUDA Driver | 617.42 (CUDA 13.4) | Verified in WSL2 |
 | CUDA Toolkit | 12.9, 13.3 | Available in WSL2 |
 | GPU | NVIDIA GeForce RTX 5070 (Blackwell, sm_120, 12GB) | Verified |
@@ -86,10 +86,10 @@ not yet verified on aarch64 hardware with an NVIDIA GPU. QNN on aarch64 is verif
 - **OpenVINO EP (Intel CPU/GPU/NPU):** Use Intel's standalone plugin EP,
   `onnxruntime-ep-openvino` **1.6.1**, vendored by `scripts/fetch-ep-plugins.sh`
   and registered by `scripts/env-gpu-deps.sh`. It uses only the stable plugin
-  EP API, so it loads into the ORT 1.31 LinML ships: MNIST runs on
+  EP API, so it loads into the ORT LinML ships: MNIST runs on
   `OpenVINOExecutionProvider` with no fallback (argmax=8, Intel Xeon CPU,
   Linux). Notes:
-  - `onnxruntime-ep-openvino` 1.7.0 fails to create the EP on ORT 1.31
+  - `onnxruntime-ep-openvino` 1.7.0 fails to create the EP on ORT 1.31 (the EpContextConfig family it requires arrives with the ORT 1.32 migration; re-evaluation is a follow-up)
     (`Experimental function OrtEpApi_ReleaseEpContextConfig_SinceV28 is not
     available in this build`); LinML falls back cleanly.
   - The older `onnxruntime-openvino` 1.24.1 package does **not** work with ORT
