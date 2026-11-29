@@ -406,7 +406,7 @@ public static class SetupCommand
                 return true;
             }
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
 
@@ -422,7 +422,18 @@ public static class SetupCommand
                         continue;
                     }
 
-                    string firmware = File.ReadAllText(firmwarePath).Trim();
+                    // One unreadable entry must not abort the scan: unprivileged users
+                    // can lack read permission on individual sysfs attributes.
+                    string firmware;
+                    try
+                    {
+                        firmware = File.ReadAllText(firmwarePath).Trim();
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        continue;
+                    }
+
                     if (firmware.Contains("adsp", StringComparison.OrdinalIgnoreCase)
                         || firmware.Contains("cdsp", StringComparison.OrdinalIgnoreCase))
                     {
@@ -431,7 +442,7 @@ public static class SetupCommand
                 }
             }
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
 
