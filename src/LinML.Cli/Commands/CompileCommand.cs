@@ -14,6 +14,10 @@ namespace LinML.Cli.Commands;
 /// </summary>
 public static class CompileCommand
 {
+    private static readonly string[] MatrixProviders = ["cpu", "cuda", "trt", "trt-rtx", "openvino", "qnn", "migraphx"];
+
+    private sealed record MatrixRow(string Provider, bool Success, string Detail, long Ms, long Bytes);
+
     public static Command Create(Microsoft.Extensions.DependencyInjection.ServiceProvider provider, Option<bool> jsonOption)
     {
         var command = new Command("compile", "Compile a model ahead-of-time for an execution provider");
@@ -55,101 +59,28 @@ public static class CompileCommand
 
             try
             {
-                var epOptions = ProviderArgs.ParseEpOptions(epOptionArgs);
-                // Vendored resolution is provider-specific: it discovers the right
-                // plugin variant (e.g. the WSL2-patched trt-rtx build) and preloads
-                // bundled dependency libraries only for the requested provider, so it
-                // must run per target inside the loop, exactly like `linml run`.
+                var targets = ResolveTargets(providerName);
+                if (targets is null)
+                {
+                    Console.Error.WriteLine($"Error: Unknown provider: {providerName}");
+                    return 2;
+                }
 
+                var epOptions = ProviderArgs.ParseEpOptions(epOptionArgs);
                 string modelDigest = EpContextCache.ModelDigest(model);
                 string ortVersion = OnnxRuntimeDiagnostics.GetRuntimeVersion();
 
-                var targets = new List<ProviderId>();
-                if (providerName is not null)
-                {
-                    var p = ProviderArgs.ParseProvider(providerName);
-                    if (p is null)
-                    {
-                        Console.Error.WriteLine($"Error: Unknown provider: {providerName}");
-                        return 2;
-                    }
-                    targets.Add(p);
-                }
-                else
-                {
-                    foreach (string name in new[] { "cpu", "cuda", "trt", "trt-rtx", "openvino", "qnn", "migraphx" })
-                    {
-                        var p = ProviderArgs.ParseProvider(name);
-                        if (p is not null)
-                        {
-                            targets.Add(p);
-                        }
-                    }
-                }
-
-                var results = new List<(string Provider, bool Success, string Detail, long Ms, long Bytes)>();
-                bool anySuccess = false;
+                var rows = new List<MatrixRow>();
                 foreach (var target in targets)
                 {
-                    var scopedOptions = ProviderArgs.OptionsForProvider(epOptions, target);
-                    string artifact = output ?? EpContextCache.CompiledModelPath(
-                        CacheRoot(), target.Value, ortVersion, modelDigest, scopedOptions);
-                    OnnxCompiler.CompileOutcome outcome;
-                    try
-                    {
-                        var epLibraries = ProviderArgs.RegisterEpLibraries(
-                            ProviderArgs.ResolveEpLibraries(epLibraryArgs, target),
-                            epLibraryArgs, requiredProvider: target);
-                        outcome = OnnxCompiler.CompileForProvider(
-                            model, target, artifact, scopedOptions, epLibraries);
-                        // The artifact key derives from a digest of the model taken
-                        // before compilation while the compiler reads the file again.
-                        // If the file changed in between, the artifact would be valid
-                        // content keyed to the wrong digest and would silently serve
-                        // the wrong weights, so discard it and report failure.
-                        if (outcome.Success && output is null
-                            && !string.Equals(EpContextCache.ModelDigest(model), modelDigest, StringComparison.Ordinal))
-                        {
-                            TryDelete(artifact);
-                            outcome = new OnnxCompiler.CompileOutcome(
-                                false, "model file changed during compilation; artifact discarded", outcome.Duration, 0);
-                        }
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        // A provider whose plugin library or its dependencies are absent
-                        // on this host is a matrix entry, not a fatal error.
-                        outcome = new OnnxCompiler.CompileOutcome(false, ex.Message, TimeSpan.Zero, 0);
-                    }
-                    string detail = outcome.Success
-                        ? $"compiled in {outcome.Duration.TotalMilliseconds:F0}ms, {outcome.ArtifactBytes} bytes -> {artifact}"
-                        : outcome.ErrorMessage ?? "compile failed";
-                    results.Add((target.Value, outcome.Success, detail, (long)outcome.Duration.TotalMilliseconds, outcome.ArtifactBytes));
-                    anySuccess |= outcome.Success;
+                    rows.Add(CompileTarget(model, target, output, modelDigest, ortVersion, epOptions, epLibraryArgs));
                 }
 
-                if (json)
-                {
-                    Console.WriteLine(JsonSerializer.Serialize(results.Select(r => new
-                    {
-                        provider = r.Provider,
-                        success = r.Success,
-                        detail = r.Detail,
-                        durationMs = r.Ms,
-                        artifactBytes = r.Bytes
-                    })));
-                }
-                else
-                {
-                    foreach (var r in results)
-                    {
-                        Console.WriteLine($"{r.Provider,-12} {(r.Success ? "compiled" : "failed"),-9} {r.Detail}");
-                    }
-                }
+                WriteRows(rows, json);
 
                 // With a single explicit provider the exit code is the verdict; in matrix
                 // mode success means at least one provider compiled the model.
-                return anySuccess ? 0 : 1;
+                return rows.Any(r => r.Success) ? 0 : 1;
             }
             catch (Exception ex)
             {
@@ -159,6 +90,109 @@ public static class CompileCommand
         });
 
         return command;
+    }
+
+    /// <summary>
+    /// The single requested provider, or the full matrix. Returns null for an unknown
+    /// provider name.
+    /// </summary>
+    private static List<ProviderId>? ResolveTargets(string? providerName)
+    {
+        var targets = new List<ProviderId>();
+        if (providerName is not null)
+        {
+            var p = ProviderArgs.ParseProvider(providerName);
+            if (p is null)
+            {
+                return null;
+            }
+            targets.Add(p);
+            return targets;
+        }
+
+        foreach (string name in MatrixProviders)
+        {
+            var p = ProviderArgs.ParseProvider(name);
+            if (p is not null)
+            {
+                targets.Add(p);
+            }
+        }
+        return targets;
+    }
+
+    /// <summary>
+    /// Compiles the model for one provider. Never throws for compile failures: a
+    /// provider whose plugin library or dependencies are absent is a matrix entry.
+    /// </summary>
+    private static MatrixRow CompileTarget(
+        string model,
+        ProviderId target,
+        string? output,
+        string modelDigest,
+        string ortVersion,
+        IReadOnlyDictionary<string, string> epOptions,
+        string[] epLibraryArgs)
+    {
+        var scopedOptions = ProviderArgs.OptionsForProvider(epOptions, target);
+        string artifact = output ?? EpContextCache.CompiledModelPath(
+            CacheRoot(), target.Value, ortVersion, modelDigest, scopedOptions);
+        OnnxCompiler.CompileOutcome outcome;
+        try
+        {
+            // Vendored resolution is provider-specific: it discovers the right plugin
+            // variant (e.g. the WSL2-patched trt-rtx build) and preloads bundled
+            // dependency libraries only for the requested provider, so it runs per
+            // target, exactly like `linml run`.
+            var epLibraries = ProviderArgs.RegisterEpLibraries(
+                ProviderArgs.ResolveEpLibraries(epLibraryArgs, target),
+                epLibraryArgs, requiredProvider: target);
+            outcome = OnnxCompiler.CompileForProvider(
+                model, target, artifact, scopedOptions, epLibraries);
+
+            // The artifact key derives from a digest of the model taken before
+            // compilation while the compiler reads the file again. If the file changed
+            // in between, the artifact would be valid content keyed to the wrong digest
+            // and would silently serve the wrong weights, so discard it and report failure.
+            if (outcome.Success && output is null
+                && !string.Equals(EpContextCache.ModelDigest(model), modelDigest, StringComparison.Ordinal))
+            {
+                TryDelete(artifact);
+                outcome = new OnnxCompiler.CompileOutcome(
+                    false, "model file changed during compilation; artifact discarded", outcome.Duration, 0);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            outcome = new OnnxCompiler.CompileOutcome(false, ex.Message, TimeSpan.Zero, 0);
+        }
+
+        string detail = outcome.Success
+            ? $"compiled in {outcome.Duration.TotalMilliseconds:F0}ms, {outcome.ArtifactBytes} bytes -> {artifact}"
+            : outcome.ErrorMessage ?? "compile failed";
+        return new MatrixRow(target.Value, outcome.Success, detail,
+            (long)outcome.Duration.TotalMilliseconds, outcome.ArtifactBytes);
+    }
+
+    private static void WriteRows(List<MatrixRow> rows, bool json)
+    {
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(rows.Select(r => new
+            {
+                provider = r.Provider,
+                success = r.Success,
+                detail = r.Detail,
+                durationMs = r.Ms,
+                artifactBytes = r.Bytes
+            })));
+            return;
+        }
+
+        foreach (var r in rows)
+        {
+            Console.WriteLine($"{r.Provider,-12} {(r.Success ? "compiled" : "failed"),-9} {r.Detail}");
+        }
     }
 
     private static void TryDelete(string path)
