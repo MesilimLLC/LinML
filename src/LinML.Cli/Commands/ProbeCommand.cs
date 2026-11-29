@@ -17,7 +17,8 @@ namespace LinML.Cli.Commands;
 /// </summary>
 public static partial class ProbeCommand
 {
-    private sealed record ProbeCacheEntry(string Status, string Detail, DateTimeOffset When);
+    private sealed record ProbeCacheEntry(
+        string Status, string Detail, string? CompileStatus, string? CompileDetail, DateTimeOffset When);
 
     public static Command Create(Option<bool> jsonOption)
     {
@@ -52,26 +53,33 @@ public static partial class ProbeCommand
                 ? [only]
                 : ["cpu", "qnn", "trt-rtx", "cuda", "openvino", "migraphx"];
 
-            var results = new List<(string Provider, string Status, string Detail)>();
+            var results = new List<ProbeRow>();
             int failures = 0;
             foreach (string candidate in candidates)
             {
-                var (status, detail) = ProbeOne(candidate, model, inputs, expected, expectedDisplay, timeoutSeconds, noCache);
-                results.Add((candidate, status, detail));
-                if (status == "fail")
+                var row = ProbeOne(candidate, model, inputs, expected, expectedDisplay, timeoutSeconds, noCache);
+                results.Add(row);
+                if (row.Status == "fail" || row.CompileStatus == "fail")
                 {
                     failures++;
                 }
 
                 if (!json)
                 {
-                    Console.WriteLine($"{candidate,-10} {status,-7} {detail}");
+                    Console.WriteLine($"{candidate,-10} {row.Status,-7} {row.Detail} | compile {row.CompileStatus,-11} {row.CompileDetail}");
                 }
             }
 
             if (json)
             {
-                Console.WriteLine(JsonSerializer.Serialize(results.Select(r => new { provider = r.Provider, status = r.Status, detail = r.Detail })));
+                Console.WriteLine(JsonSerializer.Serialize(results.Select(r => new
+                {
+                    provider = r.Provider,
+                    status = r.Status,
+                    detail = r.Detail,
+                    compileStatus = r.CompileStatus,
+                    compileDetail = r.CompileDetail,
+                })));
             }
 
             return failures == 0 ? 0 : 1;
@@ -80,29 +88,121 @@ public static partial class ProbeCommand
         return command;
     }
 
-    private static (string Status, string Detail) ProbeOne(
+    private sealed record ProbeRow(string Provider, string Status, string Detail, string CompileStatus, string CompileDetail);
+
+    private static ProbeRow ProbeOne(
         string provider, string model, string inputs, double[] expected, string expectedDisplay, int timeoutSeconds, bool noCache)
     {
-        string fingerprint = $"{provider}|ort-probe-v3|{Environment.OSVersion.Platform}|{RuntimeInformation()}/{MachineArch()}|ort-{LinML.Catalog.PluginLibraryRegistry.OrtVersion}|ep-{EpBuildIdentity(provider)}|drv-{DriverVersion()}";
+        // Bump the probe generation whenever the verdict shape changes so cached
+        // entries from an older schema re-probe instead of answering half-empty.
+        string fingerprint = $"{provider}|ort-probe-v5|{Environment.OSVersion.Platform}|{RuntimeInformation()}/{MachineArch()}|ort-{LinML.Catalog.PluginLibraryRegistry.OrtVersion}|ep-{EpBuildIdentity(provider)}|drv-{DriverVersion()}";
         string cachePath = CacheFilePath();
         var cache = LoadCache(cachePath);
-        if (!noCache && cache.TryGetValue(fingerprint, out ProbeCacheEntry? hit))
+        if (!noCache && cache.TryGetValue(fingerprint, out ProbeCacheEntry? hit)
+            && hit.CompileStatus is not null)
         {
-            return (hit.Status, $"cached ({hit.When:yyyy-MM-dd}): {hit.Detail}");
+            return new ProbeRow(provider, hit.Status,
+                $"cached ({hit.When:yyyy-MM-dd}): {hit.Detail}",
+                hit.CompileStatus, $"cached ({hit.When:yyyy-MM-dd}): {hit.CompileDetail}");
         }
 
         var (status, detail) = RunChild(provider, model, inputs, expected, expectedDisplay, timeoutSeconds);
-        cache[fingerprint] = new ProbeCacheEntry(status, detail, DateTimeOffset.UtcNow);
+        // A provider the run leg rules not-applicable on this host has no meaningful
+        // compile verdict either; attempting it only produces noise-level failures.
+        var (compileStatus, compileDetail) = status == "skip"
+            ? ("skip", "not applicable on this host")
+            : CompileChild(provider, model, timeoutSeconds);
+        cache[fingerprint] = new ProbeCacheEntry(status, detail, compileStatus, compileDetail, DateTimeOffset.UtcNow);
         if (!TrySaveCache(cachePath, cache))
         {
             detail += " (cache unavailable: read-only or unwritable cache directory)";
         }
-        return (status, detail);
+        return new ProbeRow(provider, status, detail, compileStatus, compileDetail);
+    }
+
+    /// <summary>
+    /// The compile leg of the verdict: runs `linml compile` in the same
+    /// sacrificial-child model so an EP crash during compilation cannot take the
+    /// probe down with it. The artifact lands in the default ep-context cache, so
+    /// a successful probe also warms the AOT path for `linml run`.
+    /// </summary>
+    private static (string Status, string Detail) CompileChild(string provider, string model, int timeoutSeconds)
+    {
+        string self = ResolveSelfExecutable();
+        var psi = new ProcessStartInfo
+        {
+            FileName = self,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            WorkingDirectory = Path.GetDirectoryName(model)!,
+        };
+        psi.ArgumentList.Add("compile");
+        psi.ArgumentList.Add("--model");
+        psi.ArgumentList.Add(model);
+        psi.ArgumentList.Add("--provider");
+        psi.ArgumentList.Add(provider);
+        psi.ArgumentList.Add("--json");
+
+        using var process = new Process { StartInfo = psi };
+        try
+        {
+            process.Start();
+        }
+        catch (Exception ex)
+        {
+            return ("skip", $"child launch failed: {ex.Message}");
+        }
+
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(TimeSpan.FromSeconds(timeoutSeconds)))
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            return ("fail", $"child timed out after {timeoutSeconds}s (possible native hang)");
+        }
+
+        string outText = stdout.GetAwaiter().GetResult();
+        string errText = stderr.GetAwaiter().GetResult();
+        try
+        {
+            using var doc = JsonDocument.Parse(outText.Trim());
+            JsonElement row = doc.RootElement[0];
+            bool success = row.GetProperty("success").GetBoolean();
+            bool unsupported = row.GetProperty("unsupported").GetBoolean();
+            string detail = row.GetProperty("detail").GetString() ?? "";
+            return (unsupported ? "unsupported" : success ? "pass" : "fail", detail);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentOutOfRangeException or KeyNotFoundException)
+        {
+            string reason = errText.Split('\n').FirstOrDefault(l => l.Contains("Error", StringComparison.Ordinal))?.Trim()
+                ?? $"exit {process.ExitCode}, unparseable output";
+            return ("fail", reason);
+        }
+    }
+
+    /// <summary>
+    /// Resolves a re-enterable CLI executable. Prefers the apphost next to the
+    /// running assembly: under <c>dotnet linml.dll</c> or a test host ProcessPath
+    /// is the muxer/test runner, which cannot re-enter the CLI.
+    /// </summary>
+    private static string ResolveSelfExecutable()
+    {
+        string baseDir = AppContext.BaseDirectory;
+        if (!string.IsNullOrEmpty(baseDir))
+        {
+            string candidate = Path.Combine(baseDir, "linml");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+        return Environment.ProcessPath ?? "linml";
     }
 
     private static (string Status, string Detail) RunChild(string provider, string model, string inputs, double[] expected, string expectedDisplay, int timeoutSeconds)
     {
-        string self = Environment.ProcessPath ?? "linml";
+        string self = ResolveSelfExecutable();
         var psi = new ProcessStartInfo
         {
             FileName = self,

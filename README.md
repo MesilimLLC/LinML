@@ -35,6 +35,7 @@ LinML also provides `LinML.Catalog`, the Linux counterpart to WinML's `Execution
   - [Model Inference (`linml run`)](#model-inference-linml-run)
   - [Model Preparation (`linml prepare`)](#model-preparation-linml-prepare)
   - [Model Compilation (`linml compile`)](#model-compilation-linml-compile)
+  - [Provider Execution Verification (`linml probe`)](#provider-execution-verification-linml-probe)
   - [Benchmarking Suite (`linml bench`)](#benchmarking-suite-linml-bench)
   - [Persistent Session Serving (`linml serve`)](#persistent-session-serving-linml-serve)
 - [Python Client Library (`linml`)](#python-client-library-linml)
@@ -670,6 +671,21 @@ linml compile --model model.onnx [options]
 - `--json`: Output results as JSON.
 
 Compilation support is provider-dependent: TensorRT-RTX compiles; CPU and CUDA do not implement the compile API and report as non-compiling EPs. Matrix mode isolates per-provider faults, so a missing plugin or absent hardware for one provider does not affect the others.
+
+---
+
+### Provider Execution Verification (`linml probe`)
+
+Verifies each provider end to end on two legs, both run in sacrificial child processes so a native crash cannot take the probe down with it:
+
+1. **Inference leg**: executes a fixture model through `linml run` and compares the emitted output values against the fixture's expected outputs.
+2. **Compile leg**: runs `linml compile` for the same provider and reports the AOT verdict (`pass`, `unsupported`, `fail`, `skip`). The artifact lands in the default ep-context cache, so probing also warms the cache for later `linml run` calls.
+
+```bash
+linml probe [--provider <name>] [--json] [--no-cache]
+```
+
+Verdicts are cached per fingerprint of (provider, OS/arch, ORT version, EP build identity, driver version) in `~/.cache/linml/probe-cache.json`; re-vendoring a plugin or updating the driver invalidates cached verdicts automatically. Pass `--no-cache` to force a re-probe after environment changes. A provider ruled not applicable on the host (for example `qnn` on x64, or `migraphx` without ROCm) reports `skip` on both legs instead of failing. Probe exits non-zero when any applicable provider fails either leg, which makes it suitable as a hardware verification gate in CI on target devices; see `docs/compatibility.md` for the verification protocol and the current compile evidence matrix.
 
 ---
 
