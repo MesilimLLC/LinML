@@ -136,7 +136,6 @@ public class SetupCommandTests
         Assert.DoesNotContain(recs, r => r.ShortName == "migraphx");
     }
 
-
     [Fact]
     public void DetermineRecommendations_Arm64HexagonNpu_SelectsQnn()
     {
