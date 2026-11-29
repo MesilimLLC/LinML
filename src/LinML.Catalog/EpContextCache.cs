@@ -49,6 +49,17 @@ public static class EpContextCache
     }
 
     /// <summary>
+    /// Derives the deterministic path for an explicitly AOT-compiled model artifact
+    /// (embed-mode .onnx produced by the ORT compile API), keyed exactly like the
+    /// implicit context cache so the two mechanisms share invalidation semantics.
+    /// </summary>
+    public static string CompiledModelPath(string cacheRoot, string epKey, string ortVersion, ReadOnlySpan<byte> modelBytes)
+    {
+        string contextPath = ContextFilePath(cacheRoot, epKey, ortVersion, modelBytes);
+        return contextPath[..^".onnx.bin".Length] + ".compiled.onnx";
+    }
+
+    /// <summary>
     /// Enables the EP context compile cache on <paramref name="options"/> for
     /// a session that will load <paramref name="modelBytes"/>. Creates the
     /// cache directory so the EP can write the blob on first compile.
