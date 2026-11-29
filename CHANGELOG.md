@@ -2,6 +2,17 @@
 
 All notable changes to LinML are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.2] - 2026-11-29
+
+### Added
+- Qualcomm Hexagon NPU detection in linml setup: fastrpc device nodes and remoteproc ADSP/CDSP firmware probing recommend QNN on aarch64 Snapdragon/Dragonwing hosts.
+- Placement-aware probes: the execution probe now verifies per-node provider placement and reports CPU-fallback operators, not just output correctness.
+- PyPI trusted publishing in the release workflow; pip install linml becomes real with this tag.
+
+### Changed
+- ONNX Runtime 1.32 across all pins, execution-verified bitwise-correct on cpu/cuda/trt-rtx.
+- Probe cache honors XDG_CACHE_HOME and tolerates read-only homes and working directories.
+
 ## [Unreleased]
 
 ### Changed
