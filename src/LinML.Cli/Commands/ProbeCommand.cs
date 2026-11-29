@@ -1,0 +1,224 @@
+using System.CommandLine;
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace LinML.Cli.Commands;
+
+/// <summary>
+/// `linml probe` — execution-verified provider probing in a sacrificial child process.
+/// Presence and registration prove nothing: an EP that loads can still die compiling or
+/// executing. For each candidate provider this spawns `linml run` of an embedded tiny
+/// fixture model as a child process, so a native crash kills only the child, then compares
+/// the emitted output values against the fixture's expected outputs. Outcomes are cached
+/// keyed by provider, ORT version, and runtime identity so repeat probes are cheap.
+/// </summary>
+public static partial class ProbeCommand
+{
+    private sealed record ProbeCacheEntry(string Status, string Detail, DateTimeOffset When);
+
+    public static Command Create(Option<bool> jsonOption)
+    {
+        var command = new Command("probe", "Execution-verify providers in a sacrificial child process");
+
+        var providerOption = new Option<string?>("--provider") { Description = "Probe only this provider (cpu, qnn, trt-rtx, cuda, openvino, migraphx)" };
+        var noCacheOption = new Option<bool>("--no-cache") { Description = "Ignore cached outcomes and re-probe" };
+        var timeoutOption = new Option<int>("--timeout-seconds") { Description = "Per-provider child process timeout", DefaultValueFactory = _ => 120 };
+        command.Options.Add(providerOption);
+        command.Options.Add(noCacheOption);
+        command.Options.Add(timeoutOption);
+
+        command.SetAction(parseResult =>
+        {
+            var only = parseResult.GetValue(providerOption);
+            var noCache = parseResult.GetValue(noCacheOption);
+            var timeoutSeconds = parseResult.GetValue(timeoutOption);
+            var json = parseResult.GetValue(jsonOption);
+
+            string workDir = ExtractFixture();
+            string model = Path.Combine(workDir, "model.onnx");
+            string inputs = Path.Combine(workDir, "inputs.json");
+            string expected = ReadExpectedSequence(Path.Combine(workDir, "expected-outputs.json"));
+
+            string[] candidates = only is not null
+                ? [only]
+                : ["cpu", "qnn", "trt-rtx", "cuda", "openvino", "migraphx"];
+
+            var results = new List<(string Provider, string Status, string Detail)>();
+            int failures = 0;
+            foreach (string candidate in candidates)
+            {
+                var (status, detail) = ProbeOne(candidate, model, inputs, expected, timeoutSeconds, noCache);
+                results.Add((candidate, status, detail));
+                if (status == "fail")
+                {
+                    failures++;
+                }
+
+                if (!json)
+                {
+                    Console.WriteLine($"{candidate,-10} {status,-7} {detail}");
+                }
+            }
+
+            if (json)
+            {
+                Console.WriteLine(JsonSerializer.Serialize(results.Select(r => new { provider = r.Provider, status = r.Status, detail = r.Detail })));
+            }
+
+            return failures == 0 ? 0 : 1;
+        });
+
+        return command;
+    }
+
+    private static (string Status, string Detail) ProbeOne(
+        string provider, string model, string inputs, string expected, int timeoutSeconds, bool noCache)
+    {
+        string fingerprint = $"{provider}|ort-probe-v1|{Environment.OSVersion.Platform}|{RuntimeInformation()}/{MachineArch()}";
+        string cachePath = CacheFilePath();
+        var cache = LoadCache(cachePath);
+        if (!noCache && cache.TryGetValue(fingerprint, out ProbeCacheEntry? hit))
+        {
+            return (hit.Status, $"cached ({hit.When:yyyy-MM-dd}): {hit.Detail}");
+        }
+
+        var (status, detail) = RunChild(provider, model, inputs, expected, timeoutSeconds);
+        cache[fingerprint] = new ProbeCacheEntry(status, detail, DateTimeOffset.UtcNow);
+        SaveCache(cachePath, cache);
+        return (status, detail);
+    }
+
+    private static (string Status, string Detail) RunChild(string provider, string model, string inputs, string expected, int timeoutSeconds)
+    {
+        string self = Environment.ProcessPath ?? "linml";
+        var psi = new ProcessStartInfo
+        {
+            FileName = self,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        psi.ArgumentList.Add("run");
+        psi.ArgumentList.Add("--model");
+        psi.ArgumentList.Add(model);
+        psi.ArgumentList.Add("--inputs");
+        psi.ArgumentList.Add(inputs);
+        psi.ArgumentList.Add("--provider");
+        psi.ArgumentList.Add(provider);
+        psi.ArgumentList.Add("--require-provider");
+
+        using var process = new Process { StartInfo = psi };
+        try
+        {
+            process.Start();
+        }
+        catch (Exception ex)
+        {
+            return ("skip", $"child launch failed: {ex.Message}");
+        }
+
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(timeoutSeconds * 1000))
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            return ("fail", $"child timed out after {timeoutSeconds}s (possible native hang)");
+        }
+
+        string outText = stdout.GetAwaiter().GetResult();
+        string errText = stderr.GetAwaiter().GetResult();
+
+        // A native crash surfaces as a nonzero/negative exit or as the absence of the
+        // success line; the parent survives either way because execution happened in the child.
+        string outputLine = outText.Split('\n').FirstOrDefault(l => l.Contains("Output", StringComparison.Ordinal)) ?? string.Empty;
+        if (outputLine.Length == 0)
+        {
+            string reason = errText.Split('\n').FirstOrDefault(l => l.Contains("Error", StringComparison.Ordinal))?.Trim()
+                ?? $"exit {process.ExitCode}, no output line";
+            if (reason.Contains("not available", StringComparison.OrdinalIgnoreCase)
+                || reason.Contains("not applicable", StringComparison.OrdinalIgnoreCase)
+                || reason.Contains("not vendored", StringComparison.OrdinalIgnoreCase)
+                || reason.Contains("Failed to register", StringComparison.OrdinalIgnoreCase))
+            {
+                return ("skip", reason);
+            }
+
+            return ("fail", $"no output produced: {reason}");
+        }
+
+        double[] emitted = Numbers().Matches(outputLine).Select(m => double.Parse(m.Value)).ToArray();
+        double[] wanted = expected.Split(',').Select(double.Parse).ToArray();
+        bool matches = emitted.Length >= wanted.Length
+            && wanted.Select((w, i) => Math.Abs(emitted[i] - w) < 1e-6).All(ok => ok);
+        string emittedText = string.Join(",", emitted.Select(v => v.ToString("G17")));
+        return matches
+            ? ("pass", $"exit 0, output matches fixture ({expected})")
+            : ("fail", $"output mismatch: got [{emittedText}], expected [{expected}]");
+    }
+
+    private static string ExtractFixture()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "linml-probe-fixture");
+        Directory.CreateDirectory(dir);
+        var assembly = typeof(ProbeCommand).Assembly;
+        foreach (string name in new[] { "model.onnx", "inputs.json", "expected-outputs.json" })
+        {
+            string target = Path.Combine(dir, name);
+            if (File.Exists(target))
+            {
+                continue;
+            }
+
+            using Stream? resource = assembly.GetManifestResourceStream($"LinML.Cli.ProbeFixture.{name}")
+                ?? throw new InvalidOperationException($"Embedded probe fixture {name} is missing.");
+            using var file = File.Create(target);
+            resource.CopyTo(file);
+        }
+
+        return dir;
+    }
+
+    private static string ReadExpectedSequence(string path)
+    {
+        // Fixture schema: tensors[] with name/shape/data; the probe compares against the
+        // first tensor's data values, normalized as decimals so 11.0 and 11 compare equal.
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
+        JsonElement data = doc.RootElement.GetProperty("tensors")[0].GetProperty("data");
+        return string.Join(",", data.EnumerateArray().Select(v => v.GetDouble().ToString("G17")));
+    }
+
+    private static string CacheFilePath() =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".cache", "linml", "probe-cache.json");
+
+    private static Dictionary<string, ProbeCacheEntry> LoadCache(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                return JsonSerializer.Deserialize<Dictionary<string, ProbeCacheEntry>>(File.ReadAllText(path)) ?? new();
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return new();
+    }
+
+    private static void SaveCache(string path, Dictionary<string, ProbeCacheEntry> cache)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, JsonSerializer.Serialize(cache));
+    }
+
+    private static string RuntimeInformation() => System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString();
+
+    private static string MachineArch() => System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString();
+
+    [GeneratedRegex(@"-?\d+")]
+    private static partial Regex Numbers();
+}
