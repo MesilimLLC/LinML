@@ -134,23 +134,42 @@ internal static class PythonOnnxTooling
     private static async Task<PipResult> RunPythonPipAsync(
         IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
+        PipResult pip3Result;
         try
         {
-            return await GpuDependencyInstaller.RunProcessAsync(
+            pip3Result = await GpuDependencyInstaller.RunProcessAsync(
                 "pip3", ["--python", PythonExecutable, .. args], cancellationToken).ConfigureAwait(false);
         }
         catch (Win32Exception)
         {
-            try
-            {
-                return await GpuDependencyInstaller.RunProcessAsync(
-                    PythonExecutable, ["-m", "pip", .. args], cancellationToken).ConfigureAwait(false);
-            }
-            catch (Win32Exception ex)
-            {
-                throw new PipUnavailableException(
-                    $"Neither 'pip3' nor '{PythonExecutable} -m pip' is available for ONNX quantization.", ex);
-            }
+            return await RunPythonModulePipAsync(args, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Older pip versions reject --python before starting an install. Retry
+        // through the selected interpreter only for that compatibility failure;
+        // preserve ordinary install errors and their diagnostics.
+        return ShouldFallbackToPythonModule(pip3Result)
+            ? await RunPythonModulePipAsync(args, cancellationToken).ConfigureAwait(false)
+            : pip3Result;
+    }
+
+    internal static bool ShouldFallbackToPythonModule(PipResult result) =>
+        result.ExitCode != 0 &&
+        (result.Output.Contains("no such option: --python", StringComparison.OrdinalIgnoreCase) ||
+         result.Output.Contains("unrecognized arguments: --python", StringComparison.OrdinalIgnoreCase));
+
+    private static async Task<PipResult> RunPythonModulePipAsync(
+        IReadOnlyList<string> args, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await GpuDependencyInstaller.RunProcessAsync(
+                PythonExecutable, ["-m", "pip", .. args], cancellationToken).ConfigureAwait(false);
+        }
+        catch (Win32Exception ex)
+        {
+            throw new PipUnavailableException(
+                $"Could not run pip for '{PythonExecutable}': neither 'pip3 --python' nor '{PythonExecutable} -m pip' is available.", ex);
         }
     }
 
