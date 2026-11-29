@@ -197,9 +197,33 @@ internal static class KnownPlugins
         MinimumGlibc: new Version(2, 35),
         VersionMarkerFile: TensorrtRtxRuntimeMarker);
 
-    /// <summary>The TensorRT-RTX pin for this host: the wheel built for its architecture.</summary>
+    // The CUDA 12 build of the same EP for Linux x64, for hosts whose NVIDIA driver
+    // predates CUDA 13 support. NVIDIA does not publish cu12 for aarch64, so this is
+    // x64-only. Installs beside the cu13 build, not over it: the variant follows the
+    // driver, and a driver upgrade moves the host to cu13 without a reinstall of cu12.
+    internal static readonly PluginPackageSpec TensorrtRtxLinuxX64Cu12 = new(
+        Id: ProviderId.TensorrtRtx,
+        RegistrationName: "NvTensorRTRTXExecutionProvider",
+        Version: "0.5.0",
+        WheelUrl: new Uri("https://files.pythonhosted.org/packages/da/fa/8c8e2372fd271f88c2be5bbfa49d7f921add3ba64da4f4ac649ccb6d2f87/onnxruntime_ep_nv_tensorrt_rtx_cu12-0.5.0-py3-none-manylinux_2_28_x86_64.whl"),
+        WheelSha256: "0ec24d9202ba3f251940e99f359dbb603783f76d9790a0a2bf4a2399b3d30588",
+        PackagePrefix: "onnxruntime_ep_nv_tensorrt_rtx/",
+        InstallSubdirectory: Path.Combine("ep-plugins", "trt-rtx-cu12", "onnxruntime_ep_nv_tensorrt_rtx"),
+        LibraryFileName: "libonnxruntime_providers_nv_tensorrt_rtx.so",
+        MinimumOrtVersion: new Version(1, 24, 0),
+        Architecture: "x64",
+        VersionMarkerFile: TensorrtRtxRuntimeMarker);
+
+    /// <summary>
+    /// The TensorRT-RTX pin for this host: the wheel built for its architecture and the CUDA
+    /// variant its driver supports. aarch64 is always cu13 (NVIDIA publishes no cu12 arm64
+    /// build); x64 follows the driver's CUDA capability, overridable with
+    /// <c>LINML_TRT_RTX_CUDA_VARIANT</c>.
+    /// </summary>
     public static PluginPackageSpec TensorrtRtx =>
-        RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? TensorrtRtxLinuxArm64 : TensorrtRtxLinuxX64;
+        RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+            ? TensorrtRtxLinuxArm64
+            : TensorrtRtxCudaVariant.Current == "cu12" ? TensorrtRtxLinuxX64Cu12 : TensorrtRtxLinuxX64;
 
     // Standalone MIGraphX plugin EP built from onnxruntime-ep-amdgpu by
     // scripts/build-migraphx-ep.sh and published to LinML releases. Requires
