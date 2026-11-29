@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.CommandLine;
 using System.Diagnostics;
 using System.Text.Json;
@@ -101,6 +102,10 @@ public static partial class ProbeCommand
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
+            // ORT profiling writes its trace into the child's working directory; run the
+            // child from the (writable, temporary) fixture directory so probing still
+            // works when invoked from a read-only working directory.
+            WorkingDirectory = Path.GetDirectoryName(model)!,
         };
         psi.ArgumentList.Add("run");
         psi.ArgumentList.Add("--model");
@@ -124,7 +129,7 @@ public static partial class ProbeCommand
 
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(timeoutSeconds * 1000))
+        if (!process.WaitForExit(TimeSpan.FromSeconds(timeoutSeconds)))
         {
             try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
             return ("fail", $"child timed out after {timeoutSeconds}s (possible native hang)");
@@ -169,9 +174,14 @@ public static partial class ProbeCommand
 
     private static string ExtractFixture()
     {
-        string dir = Path.Combine(Path.GetTempPath(), "linml-probe-fixture");
-        Directory.CreateDirectory(dir);
+        // The extraction directory carries the assembly version so a new binary never
+        // reuses stale fixture bytes left behind by an older one.
         var assembly = typeof(ProbeCommand).Assembly;
+        string version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?? assembly.GetName().Version?.ToString()
+            ?? "unknown";
+        string dir = Path.Combine(Path.GetTempPath(), $"linml-probe-fixture-{version}");
+        Directory.CreateDirectory(dir);
         foreach (string name in new[] { "model.onnx", "inputs.json", "expected-outputs.json" })
         {
             string target = Path.Combine(dir, name);
