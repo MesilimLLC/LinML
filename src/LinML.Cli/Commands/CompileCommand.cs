@@ -16,7 +16,7 @@ public static class CompileCommand
 {
     private static readonly string[] MatrixProviders = ["cpu", "cuda", "trt", "trt-rtx", "openvino", "qnn", "migraphx"];
 
-    private sealed record MatrixRow(string Provider, bool Success, string Detail, long Ms, long Bytes);
+    private sealed record MatrixRow(string Provider, bool Success, string Detail, long Ms, long Bytes, bool Unsupported);
 
     public static Command Create(Microsoft.Extensions.DependencyInjection.ServiceProvider _, Option<bool> jsonOption)
     {
@@ -196,9 +196,11 @@ public static class CompileCommand
 
         string detail = outcome.Success
             ? $"compiled in {outcome.Duration.TotalMilliseconds:F0}ms, {outcome.ArtifactBytes} bytes -> {artifact}"
-            : outcome.ErrorMessage ?? "compile failed";
+            : outcome.Unsupported
+                ? "EP does not support AOT compilation"
+                : outcome.ErrorMessage ?? "compile failed";
         return new MatrixRow(target.Value, outcome.Success, detail,
-            (long)outcome.Duration.TotalMilliseconds, outcome.ArtifactBytes);
+            (long)outcome.Duration.TotalMilliseconds, outcome.ArtifactBytes, outcome.Unsupported);
     }
 
     private static void WriteRows(List<MatrixRow> rows, bool json)
@@ -209,6 +211,7 @@ public static class CompileCommand
             {
                 provider = r.Provider,
                 success = r.Success,
+                unsupported = r.Unsupported,
                 detail = r.Detail,
                 durationMs = r.Ms,
                 artifactBytes = r.Bytes
@@ -218,7 +221,8 @@ public static class CompileCommand
 
         foreach (var r in rows)
         {
-            Console.WriteLine($"{r.Provider,-12} {(r.Success ? "compiled" : "failed"),-9} {r.Detail}");
+            string status = r.Success ? "compiled" : r.Unsupported ? "unsupported" : "failed";
+            Console.WriteLine($"{r.Provider,-12} {status,-11} {r.Detail}");
         }
     }
 

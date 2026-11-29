@@ -18,7 +18,8 @@ public static class OnnxCompiler
         bool Success,
         string? ErrorMessage,
         TimeSpan Duration,
-        long ArtifactBytes);
+        long ArtifactBytes,
+        bool Unsupported = false);
 
     /// <summary>
     /// Compiles <paramref name="modelPath"/> for <paramref name="provider"/> into a
@@ -78,7 +79,12 @@ public static class OnnxCompiler
         {
             TryDelete(tempPath);
             CudaStickyError.Clear();
-            return new CompileOutcome(false, ex.Message, System.Diagnostics.Stopwatch.GetElapsedTime(start), 0);
+            // ORT raises this exact text when no EP claimed any node for compilation,
+            // which for an EP without a compile API (cpu, cuda, built-in trt) is a
+            // permanent capability verdict rather than a transient failure. Tag it so
+            // callers can distinguish "unsupported" from a real compile error.
+            bool unsupported = ex.Message.Contains("Unable to compile any nodes", StringComparison.Ordinal);
+            return new CompileOutcome(false, ex.Message, System.Diagnostics.Stopwatch.GetElapsedTime(start), 0, unsupported);
         }
     }
 
