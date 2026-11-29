@@ -77,7 +77,7 @@ public static class CompileCommand
                 }
                 else
                 {
-                    foreach (string name in new[] { "cpu", "cuda", "trt-rtx", "openvino", "qnn", "migraphx" })
+                    foreach (string name in new[] { "cpu", "cuda", "trt", "trt-rtx", "openvino", "qnn", "migraphx" })
                     {
                         var p = ProviderArgs.ParseProvider(name);
                         if (p is not null)
@@ -102,6 +102,18 @@ public static class CompileCommand
                             epLibraryArgs, requiredProvider: target);
                         outcome = OnnxCompiler.CompileForProvider(
                             model, target, artifact, scopedOptions, epLibraries);
+                        // The artifact key derives from a digest of the model taken
+                        // before compilation while the compiler reads the file again.
+                        // If the file changed in between, the artifact would be valid
+                        // content keyed to the wrong digest and would silently serve
+                        // the wrong weights, so discard it and report failure.
+                        if (outcome.Success && output is null
+                            && !string.Equals(EpContextCache.ModelDigest(model), modelDigest, StringComparison.Ordinal))
+                        {
+                            TryDelete(artifact);
+                            outcome = new OnnxCompiler.CompileOutcome(
+                                false, "model file changed during compilation; artifact discarded", outcome.Duration, 0);
+                        }
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -147,6 +159,23 @@ public static class CompileCommand
         });
 
         return command;
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     private static string CacheRoot() =>
