@@ -73,7 +73,12 @@ public static class OnnxCompiler
             CudaStickyError.Clear();
 
             long bytes = File.Exists(outputPath) ? new FileInfo(outputPath).Length : 0;
-            return new CompileOutcome(true, null, System.Diagnostics.Stopwatch.GetElapsedTime(start), bytes);
+            // With partial compile allowed, ORT does not throw when an EP compiles
+            // zero nodes; it writes a passthrough artifact instead. Such an artifact
+            // contains no EPContext ops, which makes the verdict detectable: the
+            // provider still does not support AOT compilation for this model.
+            bool unsupported = !errorIfNoNodesCompiled && !ContainsEpContextNodes(outputPath);
+            return new CompileOutcome(true, null, System.Diagnostics.Stopwatch.GetElapsedTime(start), bytes, unsupported);
         }
         catch (Exception ex)
         {
@@ -93,6 +98,33 @@ public static class OnnxCompiler
 
     internal static bool IsKnownNonCompilingProvider(ProviderId provider) =>
         provider.Value is "CPUExecutionProvider" or "CUDAExecutionProvider" or "TensorrtExecutionProvider";
+    /// <summary>
+    /// Streaming check for <c>EPContext</c> ops in a compiled artifact. Compiled
+    /// subgraphs are stored as EPContext nodes whose domain string is embedded in
+    /// the protobuf, so the marker cannot be absent from a real compiled model;
+    /// a false positive would only come from an input literally named EPContext.
+    /// </summary>
+    private static bool ContainsEpContextNodes(string path)
+    {
+        ReadOnlySpan<byte> needle = "EPContext"u8;
+        const int ChunkSize = 1 << 20;
+        byte[] scratch = new byte[ChunkSize + needle.Length];
+        int carry = 0;
+        using var stream = File.OpenRead(path);
+        int read;
+        while ((read = stream.Read(scratch, carry, ChunkSize)) > 0)
+        {
+            ReadOnlySpan<byte> window = scratch.AsSpan(0, carry + read);
+            if (window.IndexOf(needle) >= 0)
+            {
+                return true;
+            }
+            int keep = Math.Min(needle.Length - 1, window.Length);
+            Buffer.BlockCopy(scratch, window.Length - keep, scratch, 0, keep);
+            carry = keep;
+        }
+        return false;
+    }
 
     private static void TryDelete(string path)
     {
