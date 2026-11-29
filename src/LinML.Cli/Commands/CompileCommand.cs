@@ -18,12 +18,12 @@ public static class CompileCommand
 
     private sealed record MatrixRow(string Provider, bool Success, string Detail, long Ms, long Bytes);
 
-    public static Command Create(Microsoft.Extensions.DependencyInjection.ServiceProvider provider, Option<bool> jsonOption)
+    public static Command Create(Microsoft.Extensions.DependencyInjection.ServiceProvider _, Option<bool> jsonOption)
     {
         var command = new Command("compile", "Compile a model ahead-of-time for an execution provider");
 
         var modelOption = new Option<string>("--model") { Description = "Path to the ONNX model file", Required = true };
-        var providerOption = new Option<string?>("--provider") { Description = "Target provider (cpu, cuda, trt-rtx, openvino, qnn, migraphx). Omit for the full matrix." };
+        var providerOption = new Option<string?>("--provider") { Description = "Target provider (cpu, cuda, trt, trt-rtx, openvino, qnn, migraphx). Omit for the full matrix." };
         var outputOption = new Option<string?>("--output") { Description = "Compiled artifact path (default: cache-keyed location)" };
         var epOptionOption = new Option<string[]>("--ep-option") { Description = "Provider option: key=value or provider:key=value (repeatable)" };
         var epLibraryOption = new Option<string[]>("--ep-library") { Description = "Plugin EP library as name=path (repeatable)" };

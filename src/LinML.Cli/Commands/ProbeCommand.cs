@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.CommandLine;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -36,10 +37,16 @@ public static partial class ProbeCommand
             var timeoutSeconds = parseResult.GetValue(timeoutOption);
             var json = parseResult.GetValue(jsonOption);
 
+            if (timeoutSeconds <= 0)
+            {
+                Console.Error.WriteLine("Error: --timeout-seconds must be greater than zero.");
+                return 2;
+            }
+
             string workDir = ExtractFixture();
             string model = Path.Combine(workDir, "model.onnx");
             string inputs = Path.Combine(workDir, "inputs.json");
-            string expected = ReadExpectedSequence(Path.Combine(workDir, "expected-outputs.json"));
+            var (expected, expectedDisplay) = ReadExpected(Path.Combine(workDir, "expected-outputs.json"));
 
             string[] candidates = only is not null
                 ? [only]
@@ -49,7 +56,7 @@ public static partial class ProbeCommand
             int failures = 0;
             foreach (string candidate in candidates)
             {
-                var (status, detail) = ProbeOne(candidate, model, inputs, expected, timeoutSeconds, noCache);
+                var (status, detail) = ProbeOne(candidate, model, inputs, expected, expectedDisplay, timeoutSeconds, noCache);
                 results.Add((candidate, status, detail));
                 if (status == "fail")
                 {
@@ -74,7 +81,7 @@ public static partial class ProbeCommand
     }
 
     private static (string Status, string Detail) ProbeOne(
-        string provider, string model, string inputs, string expected, int timeoutSeconds, bool noCache)
+        string provider, string model, string inputs, double[] expected, string expectedDisplay, int timeoutSeconds, bool noCache)
     {
         string fingerprint = $"{provider}|ort-probe-v3|{Environment.OSVersion.Platform}|{RuntimeInformation()}/{MachineArch()}|ort-{LinML.Catalog.PluginLibraryRegistry.OrtVersion}|ep-{EpBuildIdentity(provider)}|drv-{DriverVersion()}";
         string cachePath = CacheFilePath();
@@ -84,7 +91,7 @@ public static partial class ProbeCommand
             return (hit.Status, $"cached ({hit.When:yyyy-MM-dd}): {hit.Detail}");
         }
 
-        var (status, detail) = RunChild(provider, model, inputs, expected, timeoutSeconds);
+        var (status, detail) = RunChild(provider, model, inputs, expected, expectedDisplay, timeoutSeconds);
         cache[fingerprint] = new ProbeCacheEntry(status, detail, DateTimeOffset.UtcNow);
         if (!TrySaveCache(cachePath, cache))
         {
@@ -93,7 +100,7 @@ public static partial class ProbeCommand
         return (status, detail);
     }
 
-    private static (string Status, string Detail) RunChild(string provider, string model, string inputs, string expected, int timeoutSeconds)
+    private static (string Status, string Detail) RunChild(string provider, string model, string inputs, double[] expected, string expectedDisplay, int timeoutSeconds)
     {
         string self = Environment.ProcessPath ?? "linml";
         var psi = new ProcessStartInfo
@@ -156,20 +163,21 @@ public static partial class ProbeCommand
             return ("fail", $"no output produced: {reason}");
         }
 
-        double[] emitted = Numbers().Matches(outputLine).Select(m => double.Parse(m.Value)).ToArray();
-        double[] wanted = expected.Split(',').Select(double.Parse).ToArray();
-        bool matches = emitted.Length >= wanted.Length
-            && wanted.Select((w, i) => Math.Abs(emitted[i] - w) < 1e-6).All(ok => ok);
+        double[] emitted = Numbers().Matches(outputLine)
+            .Select(m => double.Parse(m.Value, CultureInfo.InvariantCulture))
+            .ToArray();
+        bool matches = emitted.Length >= expected.Length
+            && expected.Select((w, i) => Math.Abs(emitted[i] - w) < 1e-6).All(ok => ok);
         string emittedText = string.Join(",", emitted.Select(v => v.ToString("G17")));
         string placementLine = outText.Split('\n')
             .FirstOrDefault(l => l.StartsWith("Placement:", StringComparison.Ordinal))?.Trim() ?? string.Empty;
         string placementSuffix = placementLine.Length > 0 ? "; " + placementLine["Placement:".Length..].Trim() : string.Empty;
         if (matches)
         {
-            return ("pass", $"exit 0, output matches fixture ({expected}){placementSuffix}");
+            return ("pass", $"exit 0, output matches fixture ({expectedDisplay}){placementSuffix}");
         }
 
-        return ("fail", $"output mismatch: got [{emittedText}], expected [{expected}]");
+        return ("fail", $"output mismatch: got [{emittedText}], expected [{expectedDisplay}]");
     }
 
     private static string ExtractFixture()
@@ -199,13 +207,15 @@ public static partial class ProbeCommand
         return dir;
     }
 
-    private static string ReadExpectedSequence(string path)
+    private static (double[] Values, string Display) ReadExpected(string path)
     {
-        // Fixture schema: tensors[] with name/shape/data; the probe compares against the
-        // first tensor's data values, normalized as decimals so 11.0 and 11 compare equal.
+        // Fixture schema: tensors[] with name/shape/data; the probe compares the parsed
+        // doubles directly. The display string is built separately so G17 formatting
+        // never changes which values are compared.
         using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
         JsonElement data = doc.RootElement.GetProperty("tensors")[0].GetProperty("data");
-        return string.Join(",", data.EnumerateArray().Select(v => v.GetDouble().ToString("G17")));
+        var values = data.EnumerateArray().Select(v => v.GetDouble()).ToArray();
+        return (values, string.Join(",", values.Select(v => v.ToString("G17"))));
     }
 
     // EP build identity: the vendored plugin library's size and write time, so
@@ -324,6 +334,6 @@ public static partial class ProbeCommand
 
     private static string MachineArch() => System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString();
 
-    [GeneratedRegex(@"-?\d+")]
+    [GeneratedRegex(@"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")]
     private static partial Regex Numbers();
 }

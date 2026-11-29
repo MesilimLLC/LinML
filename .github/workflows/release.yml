@@ -278,8 +278,11 @@ jobs:
           python -m build
 
       # OIDC trusted publishing: no API token stored anywhere. Requires a
-      # PyPI pending-publisher or trusted-publisher policy for this repo,
-      # workflow file release.yml, and (if enforced) the github environment.
+      # PyPI pending-publisher or trusted-publisher policy scoped to repo
+      # MesilimLLC/LinML, workflow file release.yml, and NO environment: this
+      # job sets no 'environment:', so a PyPI policy that names one will reject
+      # the token exchange. To use a GitHub environment, add 'environment:'
+      # here and name the same environment in the PyPI policy.
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:

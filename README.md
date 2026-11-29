@@ -48,10 +48,10 @@ LinML also provides `LinML.Catalog`, the Linux counterpart to WinML's `Execution
 
 | Component | Version | NuGet | Notes |
 |-----------|---------|-------|-------|
-| **CLI** (`linml`) | `0.6.1` | — | Self-contained `linux-x64`, `linux-arm64` binaries |
-| **LinML.Catalog** | `0.6.1` | [![NuGet Catalog](https://img.shields.io/nuget/v/LinML.Catalog.svg?label=LinML.Catalog&color=blue)](https://www.nuget.org/packages/LinML.Catalog) | Plugin EP vendoring & registration |
-| **LinML.Contracts** | `0.6.1` | [![NuGet Contracts](https://img.shields.io/nuget/v/LinML.Contracts.svg?label=LinML.Contracts&color=blue)](https://www.nuget.org/packages/LinML.Contracts) | Pure contracts & data models |
-| **Runtime** | — | — | ONNX Runtime 1.31.x |
+| **CLI** (`linml`) | `0.6.2` | — | Self-contained `linux-x64`, `linux-arm64` binaries |
+| **LinML.Catalog** | `0.6.2` | [![NuGet Catalog](https://img.shields.io/nuget/v/LinML.Catalog.svg?label=LinML.Catalog&color=blue)](https://www.nuget.org/packages/LinML.Catalog) | Plugin EP vendoring & registration |
+| **LinML.Contracts** | `0.6.2` | [![NuGet Contracts](https://img.shields.io/nuget/v/LinML.Contracts.svg?label=LinML.Contracts&color=blue)](https://www.nuget.org/packages/LinML.Contracts) | Pure contracts & data models |
+| **Runtime** | — | — | ONNX Runtime 1.32.x |
 
 See [CHANGELOG.md](CHANGELOG.md) for full release history.
 
@@ -87,7 +87,7 @@ curl -fsSL https://raw.githubusercontent.com/mesalimllc/LinML/main/scripts/insta
 curl -fsSL https://raw.githubusercontent.com/mesalimllc/LinML/main/scripts/install.sh | bash -s -- --gpu
 
 # Explicit version and architecture:
-bash scripts/install.sh --version v0.6.1 --target ~/.local/share/linml --bin-dir ~/.local/bin
+bash scripts/install.sh --version v0.6.2 --target ~/.local/share/linml --bin-dir ~/.local/bin
 ```
 
 Pre-built archives (`linml-<version>-linux-x64.tar.gz`, `linml-<version>-linux-arm64.tar.gz`) and SHA-256 checksums are also downloadable directly from [GitHub Releases](https://github.com/mesalimllc/LinML/releases).
@@ -179,18 +179,18 @@ OpenVINO, TensorRT-RTX, MIGraphX and QNN are plugin execution providers. LinML d
 
 The CLI finds these in `~/.local/linml-deps` automatically. Pass `--root <dir>` to `linml catalog` or `linml providers list` to use another location.
 
-**Sharing model.** Vendoring is per-user by design:  is shared by every application on the machine that runs as the same user and uses LinML's default roots, so the one-time download cost of an EP is paid once per user, not once per application. There is intentionally no system-wide install location (, ): a shared library vendor cannot coordinate root-owned state across unprivileged applications without a package manager, and on Linux that coordination job belongs to the distro, not to LinML. Applications that need isolation or a bundled offline layout can pass  (CLI) or a custom catalog root (API) and vendor privately; the integrity pinning is identical either way.
+**Sharing model.** Vendoring is per-user by design: the vendored tree under `~/.local/linml-deps` is shared by every application on the machine that runs as the same user and uses LinML's default roots, so the one-time download cost of an EP is paid once per user, not once per application. There is intentionally no system-wide install location (`/opt/linml-deps`, `/usr/local/lib/linml-deps`): a shared library vendor cannot coordinate root-owned state across unprivileged applications without a package manager, and on Linux that coordination job belongs to the distro, not to LinML. Applications that need isolation or a bundled offline layout can pass `--root <dir>` (CLI) or a custom catalog root (API) and vendor privately; the integrity pinning is identical either way.
 
 ### Requirements
 
 **OpenVINO**
 - An Intel CPU (with AVX), Intel integrated or discrete GPU, or Intel NPU. The plugin loads on other hardware, but it exposes no devices there (observed on an AMD Ryzen host).
-- ONNX Runtime 1.23 or newer. LinML ships ONNX Runtime 1.31.
+- ONNX Runtime 1.23 or newer. LinML ships ONNX Runtime 1.32.
 - The plugin is published on PyPI as an x86_64 Linux wheel only.
 
 **TensorRT-RTX**
 - An NVIDIA GPU, with a driver that supports CUDA 13. NVIDIA's TensorRT-RTX 1.6 matrix targets compute capabilities 7.5, 8.6, 8.9, 12.0 and 12.13. `linml setup` recommends the plugin for RTX Ampere and newer GPUs.
-- ONNX Runtime 1.24 or newer. LinML ships ONNX Runtime 1.31.
+- ONNX Runtime 1.24 or newer. LinML ships ONNX Runtime 1.32.
 - **WSL2:** the stock wheel exposes no GPU devices, because WSL's virtual PCI bus blocks enumeration. Install the patched build as well (see [Standalone download](#standalone-download-no-cli-no-clone)).
 - **aarch64:** the wheel is built for `manylinux_2_35` (glibc 2.35 or newer). The aarch64 build is not yet verified on aarch64 hardware.
 - The wheel ships NVIDIA's license terms and acknowledgements, and TensorRT-RTX is subject to them.
@@ -459,7 +459,7 @@ OpenVINO is recommended only when an Intel CPU or GPU is detected: the plugin EP
 - `--dry-run`: Probe hardware and display proposed installation plan without downloading or modifying files.
 - `--force`: Force re-download and re-installation even if already present.
 - `--all`: Install all catalog plugins regardless of detected hardware.
-- `--trt-rtx-wsl2`: Opt in to the LinML-hosted patched TensorRT-RTX EP for WSL2 (requires WSL2 and an RTX Ampere+ GPU; installs the stock `trt-rtx` wheel first for its runtime libraries). When WSL2 and a supported GPU are detected, `linml setup` lists it under "Opt-in available" but never installs it without this flag. On WSL2 the patched build is preferred over the stock wheel automatically.
+- `--trt-rtx-wsl2`: Opt in to the LinML-hosted patched TensorRT-RTX EP for WSL2 (requires WSL2 and an RTX Ampere+ GPU; installs the stock `trt-rtx` wheel first for its runtime libraries). When WSL2 and a supported GPU are detected, `linml setup` lists it under "Opt-in available" but never installs it without this flag. Once installed on WSL2, LinML prefers the patched build over the stock wheel.
 - `--root <path>`: Custom catalog install root directory.
 - `--json`: Output machine-readable JSON hardware inventory, recommendations, and action plan.
 
@@ -481,7 +481,7 @@ Output includes runtime version, registered providers (including dynamic plugins
 
 ```json
 {
-  "runtimeVersion": "1.31.0.0",
+  "runtimeVersion": "1.32.0.0",
   "availableProviders": [
     "TensorrtExecutionProvider",
     "CUDAExecutionProvider",
@@ -604,7 +604,7 @@ Execution Provider Compatibility:
 
 ### Model Inference (`linml run`)
 
-Execute one-shot inference on an ONNX model. If `--provider` requests a catalog plugin (such as `trt-rtx`, `openvino`, or `migraphx`), LinML automatically resolves and registers vendored libraries from the catalog cache (`~/.cache/linml/ep-plugins` or `~/.local/linml-deps`) when `--ep-library` is omitted:
+Execute one-shot inference on an ONNX model. If `--provider` requests a catalog plugin (such as `trt-rtx`, `openvino`, or `migraphx`), LinML automatically resolves and registers vendored libraries from the catalog install root (`~/.local/linml-deps`) when `--ep-library` is omitted:
 
 ```bash
 linml run --model model.onnx --inputs inputs.json [options]
@@ -644,7 +644,10 @@ linml compile --model model.onnx [options]
 ```
 
 #### Options:
-- `--provider <name>`: Target provider. When omitted, compiles for every known provider in turn (matrix mode), which doubles as a provider-compatibility check: a compile failure is the strongest compatibility signal available without executing the model.
+- `--provider <name>`: Target provider (`cpu`, `cuda`, `trt`, `trt-rtx`, `openvino`, `qnn`, `migraphx`). When omitted, compiles for every known provider in turn (matrix mode), which doubles as a provider-compatibility check: a compile failure is the strongest compatibility signal available without executing the model. `--output` requires `--provider`.
+- `--output <path>`: Compiled artifact path (default: the cache-keyed location under `~/.cache/linml/ep-context/`).
+- `--ep-option key=value` or `--ep-option provider:key=value`: Provider-specific options (repeatable). Options join the artifact key, so artifacts compiled with different options do not collide.
+- `--ep-library name=path`: Register a dynamic plugin EP shared library (repeatable).
 - `--json`: Output results as JSON.
 
 Compilation support is provider-dependent: TensorRT-RTX compiles; CPU and CUDA do not implement the compile API and report as non-compiling EPs. Matrix mode isolates per-provider faults, so a missing plugin or absent hardware for one provider does not affect the others.

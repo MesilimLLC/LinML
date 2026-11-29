@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.ML.OnnxRuntime;
@@ -40,14 +41,20 @@ public static class EpContextCache
     /// <param name="epKey">EP identity, typically the provider id value.</param>
     /// <param name="ortVersion">ORT runtime version string.</param>
     /// <param name="modelBytes">The exact model bytes the session will load.</param>
-    public static string ContextFilePath(string cacheRoot, string epKey, string ortVersion, ReadOnlySpan<byte> modelBytes)
+    /// <param name="options">Provider options the blob will be compiled with; part of
+    /// the key for the same reason as in <see cref="CompiledModelPath(string, string, string, string, IReadOnlyDictionary{string, string})"/>.</param>
+    public static string ContextFilePath(
+        string cacheRoot,
+        string epKey,
+        string ortVersion,
+        ReadOnlySpan<byte> modelBytes,
+        IReadOnlyDictionary<string, string>? options = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(cacheRoot);
         ArgumentException.ThrowIfNullOrEmpty(epKey);
         string digest = Convert.ToHexString(SHA256.HashData(modelBytes)).ToLowerInvariant();
-        string safeEp = Sanitize(epKey);
         string safeOrt = Sanitize(ortVersion);
-        return Path.Combine(cacheRoot, "ep-context", safeEp, safeOrt, digest + ".onnx.bin");
+        return Path.Combine(cacheRoot, "ep-context", EpDirectoryName(epKey, options), safeOrt, digest + ".onnx.bin");
     }
 
     /// <summary>
@@ -74,24 +81,64 @@ public static class EpContextCache
         ArgumentException.ThrowIfNullOrEmpty(cacheRoot);
         ArgumentException.ThrowIfNullOrEmpty(epKey);
         ArgumentException.ThrowIfNullOrEmpty(modelDigest);
-        string ep = Sanitize(epKey);
-        string optionsDigest = OptionsDigest(options);
-        if (optionsDigest.Length > 0)
-        {
-            ep = $"{ep}-opt{optionsDigest}";
-        }
-        return Path.Combine(cacheRoot, "ep-context", ep, Sanitize(ortVersion), modelDigest + ".compiled.onnx");
+        return Path.Combine(
+            cacheRoot,
+            "ep-context",
+            EpDirectoryName(epKey, options),
+            Sanitize(ortVersion),
+            modelDigest + ".compiled.onnx");
     }
 
     /// <summary>
     /// Streaming SHA-256 identity of a model: the .onnx file plus external tensor
     /// data from its directory tree. A file is treated as referenced when its UTF-8
     /// relative path occurs in the model bytes (a superset only adds invalidation).
+    /// Never buffers the whole model in memory.
     /// </summary>
     public static string ModelDigest(string modelPath)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelPath);
         string fullPath = Path.GetFullPath(modelPath);
+        string dir = Path.GetDirectoryName(fullPath)!;
+
+        // Cheap metadata check first: the digest is a pure function of the model bytes
+        // plus the contents of whichever sibling files it references, so identical
+        // metadata means an identical digest and the expensive rehash can be skipped.
+        var modelInfo = new FileInfo(fullPath);
+        var siblingStamps = new List<(string Name, long Length, DateTime WriteUtc)>();
+        foreach (string file in EnumerateSiblingFiles(dir))
+        {
+            if (string.Equals(file, fullPath, StringComparison.Ordinal))
+            {
+                continue;
+            }
+            var info = new FileInfo(file);
+            siblingStamps.Add((Path.GetRelativePath(dir, file).Replace(Path.DirectorySeparatorChar, '/'), info.Length, info.LastWriteTimeUtc));
+        }
+        siblingStamps.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+        if (DigestMemo.TryGetValue(fullPath, out var memo)
+            && memo.ModelLength == modelInfo.Length
+            && memo.ModelWriteUtc == modelInfo.LastWriteTimeUtc
+            && memo.Siblings.SequenceEqual(siblingStamps))
+        {
+            return memo.Digest;
+        }
+
+        string digest = ComputeModelDigest(fullPath);
+        DigestMemo[fullPath] = new DigestMemoEntry(modelInfo.Length, modelInfo.LastWriteTimeUtc, siblingStamps.ToArray(), digest);
+        return digest;
+    }
+
+    private sealed record DigestMemoEntry(
+        long ModelLength,
+        DateTime ModelWriteUtc,
+        (string Name, long Length, DateTime WriteUtc)[] Siblings,
+        string Digest);
+
+    private static readonly ConcurrentDictionary<string, DigestMemoEntry> DigestMemo = new(StringComparer.Ordinal);
+
+    private static string ComputeModelDigest(string fullPath)
+    {
         string dir = Path.GetDirectoryName(fullPath)!;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var referenced = ScanModel(fullPath, fullPath, hash);
@@ -134,11 +181,9 @@ public static class EpContextCache
 
     private const int ChunkSize = 1 << 20;
 
-    private static SortedSet<string> ScanModel(string modelPath, string sourcePath, IncrementalHash? hash = null)
-    {
-        string dir = Path.GetDirectoryName(sourcePath)!;
-        // Follow file links as before, but do not recurse through linked directories.
-        var files = new System.IO.Enumeration.FileSystemEnumerable<string>(
+    // Follow file links as before, but do not recurse through linked directories.
+    private static IEnumerable<string> EnumerateSiblingFiles(string dir)
+        => new System.IO.Enumeration.FileSystemEnumerable<string>(
             dir, (ref System.IO.Enumeration.FileSystemEntry entry) => entry.ToFullPath(),
             new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = true })
         {
@@ -146,9 +191,13 @@ public static class EpContextCache
             ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) =>
                 (entry.Attributes & FileAttributes.ReparsePoint) == 0,
         };
+
+    private static SortedSet<string> ScanModel(string modelPath, string sourcePath, IncrementalHash? hash = null)
+    {
+        string dir = Path.GetDirectoryName(sourcePath)!;
         var candidates = new List<(string Path, byte[] Bytes)>();
         int maxPathLength = 0;
-        foreach (string file in files)
+        foreach (string file in EnumerateSiblingFiles(dir))
         {
             if (string.Equals(file, sourcePath, StringComparison.Ordinal))
             {
@@ -207,7 +256,7 @@ public static class EpContextCache
         {
             sb.Append(key).Append('=').Append(options[key]).Append('\n');
         }
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..16].ToLowerInvariant();
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant();
     }
 
     /// <summary>
@@ -221,14 +270,22 @@ public static class EpContextCache
         string cacheRoot,
         string epKey,
         string ortVersion,
-        ReadOnlySpan<byte> modelBytes)
+        ReadOnlySpan<byte> modelBytes,
+        IReadOnlyDictionary<string, string>? providerOptions = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        string path = ContextFilePath(cacheRoot, epKey, ortVersion, modelBytes);
+        string path = ContextFilePath(cacheRoot, epKey, ortVersion, modelBytes, providerOptions);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         options.AddSessionConfigEntry("ep.context_enable", "1");
         options.AddSessionConfigEntry("ep.context_file_path", path);
         return path;
+    }
+
+    private static string EpDirectoryName(string epKey, IReadOnlyDictionary<string, string>? options)
+    {
+        string ep = Sanitize(epKey);
+        string optionsDigest = OptionsDigest(options);
+        return optionsDigest.Length > 0 ? $"{ep}-opt{optionsDigest}" : ep;
     }
 
     private static string Sanitize(string value)
