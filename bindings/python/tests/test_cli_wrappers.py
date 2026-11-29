@@ -40,7 +40,10 @@ class TestCliWrappers(unittest.TestCase):
 
         # Test without explicit provider (policy-selected)
         auto_res = linml.run(TINY_MODEL, inputs=inputs)
-        self.assertIn(auto_res.selected_provider, ("CPUExecutionProvider", "CUDAExecutionProvider"))
+        # Policy selection is hardware-dependent: any provider may legitimately win.
+        # The portable contract is correct output, not which provider was chosen.
+        self.assertTrue(auto_res.selected_provider)
+        self.assertEqual(list(auto_res.outputs["y"].to_numpy().flatten()), [11.0, 22.0, 13.0, 24.0, 15.0, 26.0])
         self.assertIn("y", auto_res.outputs)
 
     def test_doctor_model_without_inputs_raises(self):

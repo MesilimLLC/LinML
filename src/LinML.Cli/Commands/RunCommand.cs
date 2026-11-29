@@ -124,6 +124,10 @@ public static class RunCommand
                     {
                         Console.WriteLine($"Output '{output.Name}': [{string.Join(", ", output.Data)}]");
                     }
+                    if (result.NodePlacements.Count > 0)
+                    {
+                        Console.WriteLine(PlacementSummary.Summarize(result.NodePlacements, result.SelectedProvider.Value));
+                    }
                     foreach (var diagnostic in outcome.Diagnostics)
                     {
                         Console.WriteLine($"[{diagnostic.Phase}] {diagnostic.Message}");
