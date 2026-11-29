@@ -23,6 +23,7 @@ public sealed class OnnxProviderDiscovery : IProviderDiscovery
         var availableProviders = new List<ProviderId>();
         var devices = new List<DeviceIdentity>();
         var hardwareEvidence = new List<HardwareEvidence>();
+        var epDevices = new List<EpDevicePair>();
 
         try
         {
@@ -45,6 +46,16 @@ public sealed class OnnxProviderDiscovery : IProviderDiscovery
             // registered plugin names so discovery reflects them.
             foreach (var epDevice in OrtEnv.Instance().GetEpDevices())
             {
+                epDevices.Add(new EpDevicePair
+                {
+                    EpName = epDevice.EpName,
+                    EpVendor = epDevice.EpVendor,
+                    DeviceType = epDevice.HardwareDevice.Type.ToString(),
+                    DeviceVendor = epDevice.HardwareDevice.Vendor,
+                    VendorId = epDevice.HardwareDevice.VendorId.ToString("X4"),
+                    DeviceId = epDevice.HardwareDevice.DeviceId.ToString("X4"),
+                    Description = null,
+                });
                 var id = new ProviderId(epDevice.EpName);
                 if (!availableProviders.Contains(id))
                 {
@@ -94,6 +105,7 @@ public sealed class OnnxProviderDiscovery : IProviderDiscovery
                 AvailableProviders = availableProviders,
                 Devices = devices,
                 HardwareEvidence = hardwareEvidence,
+                EpDevices = epDevices,
                 RuntimeVersion = GetOrtVersion(),
                 Diagnostics = diagnostics
             };
@@ -112,6 +124,7 @@ public sealed class OnnxProviderDiscovery : IProviderDiscovery
                 AvailableProviders = availableProviders,
                 Devices = devices,
                 HardwareEvidence = hardwareEvidence,
+                EpDevices = epDevices,
                 RuntimeVersion = GetOrtVersion(),
                 Diagnostics = diagnostics
             };

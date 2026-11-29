@@ -18,6 +18,12 @@ public sealed record ProviderDiscoveryReport
     /// <summary>ORT runtime version string.</summary>
     public required string RuntimeVersion { get; init; }
 
+    /// <summary>EP device pairings reported by the ONNX Runtime: which execution
+    /// provider exposes which hardware device after registration. This is the
+    /// device-visibility view that determines whether execution can use hardware;
+    /// an EP that registers but pairs no device cannot run on hardware here.</summary>
+    public IReadOnlyList<EpDevicePair> EpDevices { get; init; } = [];
+
     /// <summary>Diagnostics from the discovery process.</summary>
     public IReadOnlyList<DiagnosticEntry> Diagnostics { get; init; } = [];
 }
@@ -29,6 +35,19 @@ public sealed record DeviceIdentity
     public required string Name { get; init; }
     public string? Vendor { get; init; }
     public long? MemoryBytes { get; init; }
+}
+
+/// <summary>One execution-provider-to-hardware-device pairing as reported by ORT's
+/// GetEpDevices: the EP identity plus the hardware device it exposes.</summary>
+public sealed record EpDevicePair
+{
+    public required string EpName { get; init; }
+    public string? EpVendor { get; init; }
+    public required string DeviceType { get; init; }
+    public string? DeviceVendor { get; init; }
+    public string? VendorId { get; init; }
+    public string? DeviceId { get; init; }
+    public string? Description { get; init; }
 }
 
 /// <summary>Evidence of hardware presence (does not prove provider availability).</summary>

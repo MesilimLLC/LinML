@@ -178,6 +178,8 @@ OpenVINO, TensorRT-RTX, MIGraphX and QNN are plugin execution providers. LinML d
 
 The CLI finds these in `~/.local/linml-deps` automatically. Pass `--root <dir>` to `linml catalog` or `linml providers list` to use another location.
 
+**Sharing model.** Vendoring is per-user by design:  is shared by every application on the machine that runs as the same user and uses LinML's default roots, so the one-time download cost of an EP is paid once per user, not once per application. There is intentionally no system-wide install location (, ): a shared library vendor cannot coordinate root-owned state across unprivileged applications without a package manager, and on Linux that coordination job belongs to the distro, not to LinML. Applications that need isolation or a bundled offline layout can pass  (CLI) or a custom catalog root (API) and vendor privately; the integrity pinning is identical either way.
+
 ### Requirements
 
 **OpenVINO**
