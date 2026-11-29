@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.CommandLine;
 using System.Diagnostics;
 using System.Text.Json;
@@ -75,7 +76,7 @@ public static partial class ProbeCommand
     private static (string Status, string Detail) ProbeOne(
         string provider, string model, string inputs, string expected, int timeoutSeconds, bool noCache)
     {
-        string fingerprint = $"{provider}|ort-probe-v2|{Environment.OSVersion.Platform}|{RuntimeInformation()}/{MachineArch()}|ort-{LinML.Catalog.PluginLibraryRegistry.OrtVersion}|ep-{EpBuildIdentity(provider)}|drv-{DriverVersion()}";
+        string fingerprint = $"{provider}|ort-probe-v3|{Environment.OSVersion.Platform}|{RuntimeInformation()}/{MachineArch()}|ort-{LinML.Catalog.PluginLibraryRegistry.OrtVersion}|ep-{EpBuildIdentity(provider)}|drv-{DriverVersion()}";
         string cachePath = CacheFilePath();
         var cache = LoadCache(cachePath);
         if (!noCache && cache.TryGetValue(fingerprint, out ProbeCacheEntry? hit))
@@ -85,7 +86,10 @@ public static partial class ProbeCommand
 
         var (status, detail) = RunChild(provider, model, inputs, expected, timeoutSeconds);
         cache[fingerprint] = new ProbeCacheEntry(status, detail, DateTimeOffset.UtcNow);
-        SaveCache(cachePath, cache);
+        if (!TrySaveCache(cachePath, cache))
+        {
+            detail += " (cache unavailable: read-only or unwritable cache directory)";
+        }
         return (status, detail);
     }
 
@@ -98,6 +102,10 @@ public static partial class ProbeCommand
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
+            // ORT profiling writes its trace into the child's working directory; run the
+            // child from the (writable, temporary) fixture directory so probing still
+            // works when invoked from a read-only working directory.
+            WorkingDirectory = Path.GetDirectoryName(model)!,
         };
         psi.ArgumentList.Add("run");
         psi.ArgumentList.Add("--model");
@@ -107,6 +115,7 @@ public static partial class ProbeCommand
         psi.ArgumentList.Add("--provider");
         psi.ArgumentList.Add(provider);
         psi.ArgumentList.Add("--require-provider");
+        psi.ArgumentList.Add("--profile");
 
         using var process = new Process { StartInfo = psi };
         try
@@ -120,7 +129,7 @@ public static partial class ProbeCommand
 
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(timeoutSeconds * 1000))
+        if (!process.WaitForExit(TimeSpan.FromSeconds(timeoutSeconds)))
         {
             try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
             return ("fail", $"child timed out after {timeoutSeconds}s (possible native hang)");
@@ -152,16 +161,27 @@ public static partial class ProbeCommand
         bool matches = emitted.Length >= wanted.Length
             && wanted.Select((w, i) => Math.Abs(emitted[i] - w) < 1e-6).All(ok => ok);
         string emittedText = string.Join(",", emitted.Select(v => v.ToString("G17")));
-        return matches
-            ? ("pass", $"exit 0, output matches fixture ({expected})")
-            : ("fail", $"output mismatch: got [{emittedText}], expected [{expected}]");
+        string placementLine = outText.Split('\n')
+            .FirstOrDefault(l => l.StartsWith("Placement:", StringComparison.Ordinal))?.Trim() ?? string.Empty;
+        string placementSuffix = placementLine.Length > 0 ? "; " + placementLine["Placement:".Length..].Trim() : string.Empty;
+        if (matches)
+        {
+            return ("pass", $"exit 0, output matches fixture ({expected}){placementSuffix}");
+        }
+
+        return ("fail", $"output mismatch: got [{emittedText}], expected [{expected}]");
     }
 
     private static string ExtractFixture()
     {
-        string dir = Path.Combine(Path.GetTempPath(), "linml-probe-fixture");
-        Directory.CreateDirectory(dir);
+        // The extraction directory carries the assembly version so a new binary never
+        // reuses stale fixture bytes left behind by an older one.
         var assembly = typeof(ProbeCommand).Assembly;
+        string version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?? assembly.GetName().Version?.ToString()
+            ?? "unknown";
+        string dir = Path.Combine(Path.GetTempPath(), $"linml-probe-fixture-{version}");
+        Directory.CreateDirectory(dir);
         foreach (string name in new[] { "model.onnx", "inputs.json", "expected-outputs.json" })
         {
             string target = Path.Combine(dir, name);
@@ -260,10 +280,13 @@ public static partial class ProbeCommand
 
     private static string? _driverVersion;
 
+    // Honors XDG_CACHE_HOME like other Linux tooling; falls back to ~/.cache.
     private static string CacheFilePath() =>
         Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".cache", "linml", "probe-cache.json");
+            Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { Length: > 0 } xdg
+                ? xdg
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache"),
+            "linml", "probe-cache.json");
 
     private static Dictionary<string, ProbeCacheEntry> LoadCache(string path)
     {
@@ -274,17 +297,27 @@ public static partial class ProbeCommand
                 return JsonSerializer.Deserialize<Dictionary<string, ProbeCacheEntry>>(File.ReadAllText(path)) ?? new();
             }
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
         }
 
         return new();
     }
 
-    private static void SaveCache(string path, Dictionary<string, ProbeCacheEntry> cache)
+    // Best-effort by design: on a read-only home or a read-only XDG_CACHE_HOME the
+    // probe still runs and reports; only the caching is skipped.
+    private static bool TrySaveCache(string path, Dictionary<string, ProbeCacheEntry> cache)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(cache));
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, JsonSerializer.Serialize(cache));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return false;
+        }
     }
 
     private static string RuntimeInformation() => System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString();

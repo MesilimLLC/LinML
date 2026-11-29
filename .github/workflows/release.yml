@@ -253,6 +253,38 @@ jobs:
             --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
             --skip-duplicate
 
+  publish-pypi:
+    name: Push to PyPI (Trusted Publishing)
+    needs: [build-and-test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write  # Required for OIDC trusted publishing with PyPI
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Python sdist and wheel
+        working-directory: bindings/python
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+
+      # OIDC trusted publishing: no API token stored anywhere. Requires a
+      # PyPI pending-publisher or trusted-publisher policy for this repo,
+      # workflow file release.yml, and (if enforced) the github environment.
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: bindings/python/dist
+
   publish-github-release:
     name: Publish GitHub Release (CLI)
     needs: [build-and-test]

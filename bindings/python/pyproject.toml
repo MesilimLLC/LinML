@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "linml"
-version = "0.3.0"
+version = "0.6.1"
 description = "Linux ONNX Runtime inference integration layer and client library"
 readme = "README.md"
-authors = [{ name = "Trackdub LLC", email = "cloud@trackdub.com" }]
+authors = [{ name = "Mesilim LLC", email = "cloud@trackdub.com" }]
 license = { text = "MIT" }
 classifiers = [
     "Development Status :: 4 - Beta",
