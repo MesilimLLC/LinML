@@ -135,7 +135,7 @@
       "linml.catalog": {
         "type": "Project",
         "dependencies": {
-          "LinML.Contracts": "[0.1.0, )",
+          "LinML.Contracts": "[0.6.1, )",
           "Microsoft.ML.OnnxRuntime.Managed": "[1.31.0, )"
         }
       },
@@ -145,15 +145,15 @@
       "linml.policy": {
         "type": "Project",
         "dependencies": {
-          "LinML.Contracts": "[0.1.0, )",
+          "LinML.Contracts": "[0.6.1, )",
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.0, )"
         }
       },
       "linml.runtime.onnx": {
         "type": "Project",
         "dependencies": {
-          "LinML.Catalog": "[0.1.0, )",
-          "LinML.Contracts": "[0.1.0, )",
+          "LinML.Catalog": "[0.6.1, )",
+          "LinML.Contracts": "[0.6.1, )",
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.0, )",
           "Microsoft.ML.OnnxRuntime.Gpu": "[1.31.0, )",
           "Microsoft.ML.OnnxRuntime.Managed": "[1.31.0, )"

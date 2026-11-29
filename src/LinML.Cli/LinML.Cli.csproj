@@ -25,6 +25,12 @@
   </Target>
 
   <ItemGroup>
+    <EmbeddedResource Include="ProbeFixture/model.onnx" LogicalName="LinML.Cli.ProbeFixture.model.onnx" />
+    <EmbeddedResource Include="ProbeFixture/inputs.json" LogicalName="LinML.Cli.ProbeFixture.inputs.json" />
+    <EmbeddedResource Include="ProbeFixture/expected-outputs.json" LogicalName="LinML.Cli.ProbeFixture.expected-outputs.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="LinML.Cli.Tests" />
   </ItemGroup>
 

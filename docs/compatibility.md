@@ -20,7 +20,7 @@
 (Linux aarch64) with CUDA 13.4, gcc 11.4, and compute capabilities 7.5, 8.6, 8.9,
 12.0 and 12.13. LinML pins the same EP version as on x64 (0.5.0, TensorRT-RTX 1.7.1) for `manylinux_2_35_aarch64`
 (glibc 2.35 or newer), selected automatically on aarch64 hosts. The aarch64 build is
-not yet verified on aarch64 hardware.
+not yet verified on aarch64 hardware with an NVIDIA GPU. QNN on aarch64 is verified separately (see provider table).
 
 ## Execution Providers
 
@@ -32,7 +32,7 @@ not yet verified on aarch64 hardware.
 | NvTensorRTRTXExecutionProvider | ✅ Verified (native Linux, RTX 4090 Daytona) | TrtRtxInferenceTests 3/3; **WSL2 needs an opt-in patched build** — the stock wheel registers but exposes zero devices (virtual PCI vendor 0x1414 + bus-id mismatch, root-caused in `evidence/trt-rtx-wsl2-block.md`; upstream issue [#13](https://github.com/NVIDIA/TensorRT-RTX-EP-ABI/issues/13), fix in PR [#12](https://github.com/NVIDIA/TensorRT-RTX-EP-ABI/pull/12)). `bash scripts/fetch-ep-plugins.sh trt-rtx-wsl2` installs the LinML-hosted patched EP (release `ep-trt-rtx-wsl2-0.4.0-wsl2p2`, built by `scripts/build-trt-rtx-ep-docker.sh`; `scripts/build-trt-rtx-custom.sh` builds one locally, two tiers — `local` upstream `main` + enumeration patch, `upstream` PR head incl. per-GPU registration `6777daf`); `env-gpu-deps.sh` then prefers it, and `TRT_RTX_CUSTOM_EP` overrides everything. The default `trt-rtx` pin is unchanged |
 | OpenVINOExecutionProvider | ✅ Verified (plugin EP 1.6.1, Intel Xeon) | MNIST argmax=8, no fallback; `onnxruntime-ep-openvino` wheel |
 | MIGraphXExecutionProvider | ✅ Verified (Daytona MI355X gfx950) | `evidence/migraphx-run.json`, MGXKernel on MIGraphXExecutionProvider, exact logits |
-| QNNExecutionProvider | 🔌 Wired, blocked | No Snapdragon NPU; QAIRT SDK needs Qualcomm account |
+| QNNExecutionProvider | ✅ Verified (Qualcomm Dragonwing, QCS-class, Hexagon NPU) | 2026-11-29, Qualcomm Device Cloud session: QNN 2.6.0 vendored through the catalog on real aarch64 (Qualcomm Linux 1.6, Yocto userland); tiny conv model executes with correct output [11, 22, 13, 24, 15, 26] matching the CPU reference; rpcmem_init/libxdsprpc fastrpc messages confirm DSP engagement. Requires ADSP_LIBRARY_PATH pointing at the vendored plugin directory; LinML sets it at registration time when unset. One FullyConnected op falls back to CPU inside the graph (HTP validation error 3110), which is normal QNN partitioning, not a defect |
 
 ## Known Limitations
 

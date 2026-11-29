@@ -18,11 +18,15 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- NOTE: Do NOT also reference Microsoft.ML.OnnxRuntime: its CPU-only
-         libonnxruntime.so shadows the GPU build's library and hides the
-         CUDA EP. The Gpu package already includes the CPU EP. -->
+    <!-- NOTE: Do NOT reference both CPU and GPU native packages for the same
+         RID: the CPU-only libonnxruntime.so shadows the GPU build's library
+         and hides the CUDA EP. The Gpu package already includes the CPU EP.
+         The Gpu package ships no linux-arm64 natives though, so that one RID
+         takes the CPU package instead; compile assets are excluded because
+         its managed assembly is the same identity as the .Managed package. -->
     <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" />
-    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Condition="'$(RuntimeIdentifier)' != 'linux-arm64'" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Condition="'$(RuntimeIdentifier)' == 'linux-arm64'" ExcludeAssets="compile;analyzers;build;buildTransitive" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
 

@@ -60,7 +60,7 @@
       "linml.catalog": {
         "type": "Project",
         "dependencies": {
-          "LinML.Contracts": "[0.1.0, )",
+          "LinML.Contracts": "[0.6.1, )",
           "Microsoft.ML.OnnxRuntime.Managed": "[1.31.0, )"
         }
       },

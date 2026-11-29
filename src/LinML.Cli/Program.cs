@@ -41,6 +41,7 @@ public static class Program
         rootCommand.Subcommands.Add(SetupCommand.Create(provider, jsonOption));
         rootCommand.Subcommands.Add(ProvidersCommand.Create(provider, jsonOption));
         rootCommand.Subcommands.Add(DoctorCommand.Create(provider, jsonOption));
+        rootCommand.Subcommands.Add(ProbeCommand.Create(jsonOption));
         rootCommand.Subcommands.Add(RunCommand.Create(provider, jsonOption));
         rootCommand.Subcommands.Add(InspectCommand.Create(provider, jsonOption));
         rootCommand.Subcommands.Add(BenchCommand.Create(provider, jsonOption));

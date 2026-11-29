@@ -49,11 +49,28 @@ public static class ProvidersCommand
                 Console.WriteLine("Available providers:");
                 foreach (var p in report.AvailableProviders)
                 {
-                    // A plugin can be registered yet expose no devices on this host; say so, since
-                    // selecting it will not run on this host.
+                    // EP device pairings are the visibility that decides whether execution can
+                    // use hardware: a plugin can register yet expose no devices on this host,
+                    // and selecting it will then not run here. Say both sides explicitly.
+                    var pairs = report.EpDevices
+                        .Where(d => string.Equals(d.EpName, p.Value, StringComparison.Ordinal))
+                        .ToList();
                     bool plugin = KnownPlugins.All.Any(s => s.Id == p);
-                    string note = plugin && !ProviderListing.HasEpDevices(p) ? " (registered; no EP devices on this host)" : string.Empty;
+                    string note = pairs.Count == 0 && plugin
+                        ? " (registered; no EP devices on this host)"
+                        : pairs.Count > 0
+                            ? $" (exposes {pairs.Count} device{(pairs.Count == 1 ? "" : "s")})"
+                            : string.Empty;
                     Console.WriteLine($"  - {p}{note}");
+                }
+                if (report.EpDevices.Count > 0)
+                {
+                    Console.WriteLine("EP devices:");
+                    foreach (var d in report.EpDevices)
+                    {
+                        string vendor = string.IsNullOrEmpty(d.DeviceVendor) ? d.VendorId ?? "?" : d.DeviceVendor;
+                        Console.WriteLine($"  - {d.EpName} -> {d.DeviceType} ({vendor}, 0x{d.VendorId}:0x{d.DeviceId})");
+                    }
                 }
                 if (report.Devices.Count > 0)
                 {

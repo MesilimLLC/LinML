@@ -47,9 +47,9 @@ LinML also provides `LinML.Catalog`, the Linux counterpart to WinML's `Execution
 
 | Component | Version | NuGet | Notes |
 |-----------|---------|-------|-------|
-| **CLI** (`linml`) | `0.6.0` | — | Self-contained `linux-x64`, `linux-arm64` binaries |
-| **LinML.Catalog** | `0.6.0` | [![NuGet Catalog](https://img.shields.io/nuget/v/LinML.Catalog.svg?label=LinML.Catalog&color=blue)](https://www.nuget.org/packages/LinML.Catalog) | Plugin EP vendoring & registration |
-| **LinML.Contracts** | `0.6.0` | [![NuGet Contracts](https://img.shields.io/nuget/v/LinML.Contracts.svg?label=LinML.Contracts&color=blue)](https://www.nuget.org/packages/LinML.Contracts) | Pure contracts & data models |
+| **CLI** (`linml`) | `0.6.1` | — | Self-contained `linux-x64`, `linux-arm64` binaries |
+| **LinML.Catalog** | `0.6.1` | [![NuGet Catalog](https://img.shields.io/nuget/v/LinML.Catalog.svg?label=LinML.Catalog&color=blue)](https://www.nuget.org/packages/LinML.Catalog) | Plugin EP vendoring & registration |
+| **LinML.Contracts** | `0.6.1` | [![NuGet Contracts](https://img.shields.io/nuget/v/LinML.Contracts.svg?label=LinML.Contracts&color=blue)](https://www.nuget.org/packages/LinML.Contracts) | Pure contracts & data models |
 | **Runtime** | — | — | ONNX Runtime 1.31.x |
 
 See [CHANGELOG.md](CHANGELOG.md) for full release history.
@@ -86,7 +86,7 @@ curl -fsSL https://raw.githubusercontent.com/mesalimllc/LinML/main/scripts/insta
 curl -fsSL https://raw.githubusercontent.com/mesalimllc/LinML/main/scripts/install.sh | bash -s -- --gpu
 
 # Explicit version and architecture:
-bash scripts/install.sh --version v0.6.0 --target ~/.local/share/linml --bin-dir ~/.local/bin
+bash scripts/install.sh --version v0.6.1 --target ~/.local/share/linml --bin-dir ~/.local/bin
 ```
 
 Pre-built archives (`linml-<version>-linux-x64.tar.gz`, `linml-<version>-linux-arm64.tar.gz`) and SHA-256 checksums are also downloadable directly from [GitHub Releases](https://github.com/mesalimllc/LinML/releases).
@@ -177,6 +177,8 @@ OpenVINO, TensorRT-RTX, MIGraphX and QNN are plugin execution providers. LinML d
 | QNN | `QNNExecutionProvider` | Linux aarch64 with a Qualcomm Snapdragon NPU | Qualcomm `onnxruntime-qnn` 2.6.0 tarball (GitHub release), with the QAIRT 2.50.40 runtime bundled | `ep-plugins/qnn/onnxruntime_qnn/` |
 
 The CLI finds these in `~/.local/linml-deps` automatically. Pass `--root <dir>` to `linml catalog` or `linml providers list` to use another location.
+
+**Sharing model.** Vendoring is per-user by design:  is shared by every application on the machine that runs as the same user and uses LinML's default roots, so the one-time download cost of an EP is paid once per user, not once per application. There is intentionally no system-wide install location (, ): a shared library vendor cannot coordinate root-owned state across unprivileged applications without a package manager, and on Linux that coordination job belongs to the distro, not to LinML. Applications that need isolation or a bundled offline layout can pass  (CLI) or a custom catalog root (API) and vendor privately; the integrity pinning is identical either way.
 
 ### Requirements
 
