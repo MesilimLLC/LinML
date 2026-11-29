@@ -101,11 +101,11 @@ internal sealed class GpuDependencyInstaller(
     }
 
     /// <summary>Runs <c>pip3</c>, falling back to <c>python3 -m pip</c>, with no shell.</summary>
-    private static async Task<PipResult> RunPipAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
+    internal static async Task<PipResult> RunPipAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
         try
         {
-            return await RunAsync("pip3", args, cancellationToken).ConfigureAwait(false);
+            return await RunProcessAsync("pip3", args, cancellationToken).ConfigureAwait(false);
         }
         catch (Win32Exception)
         {
@@ -114,7 +114,7 @@ internal sealed class GpuDependencyInstaller(
 
         try
         {
-            return await RunAsync("python3", ["-m", "pip", .. args], cancellationToken).ConfigureAwait(false);
+            return await RunProcessAsync("python3", ["-m", "pip", .. args], cancellationToken).ConfigureAwait(false);
         }
         catch (Win32Exception ex)
         {
@@ -123,7 +123,11 @@ internal sealed class GpuDependencyInstaller(
         }
     }
 
-    private static async Task<PipResult> RunAsync(string fileName, IEnumerable<string> args, CancellationToken cancellationToken)
+    internal static async Task<PipResult> RunProcessAsync(
+        string fileName,
+        IEnumerable<string> args,
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string?>? environment = null)
     {
         var startInfo = new ProcessStartInfo(fileName)
         {
@@ -134,6 +138,13 @@ internal sealed class GpuDependencyInstaller(
         foreach (string arg in args)
         {
             startInfo.ArgumentList.Add(arg);
+        }
+        if (environment is not null)
+        {
+            foreach (var (key, value) in environment)
+            {
+                startInfo.Environment[key] = value;
+            }
         }
 
         using Process process = Process.Start(startInfo)
