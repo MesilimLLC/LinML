@@ -9,7 +9,7 @@
 
 > **Notice:** LinML is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Microsoft. Windows ML (WinML) and ONNX Runtime are trademarks of Microsoft.
 
-**LinML** (Linux ML) is built to be the Linux counterpart to **Windows ML (WinML)**.
+**LinML** (Linux ML) is **WinML for Linux**: an independent, open-source Linux counterpart to **Windows ML (WinML)**.
 
 Just as **WinML** provides a unified, hardware-abstracted execution layer on Windows, **LinML** delivers a Linux-first inference integration layer, CLI, and catalog library for [ONNX Runtime](https://onnxruntime.ai). It brings the ergonomic principles of WinML—such as the `ExecutionProviderCatalog`, honest device discovery, and clean hardware abstraction—to Linux environments, providing **honest execution provider discovery, explicit selection policies, reproducible inference execution, and diagnosable fallback** across CPU, CUDA, TensorRT, TensorRT-RTX, OpenVINO, MIGraphX, and QNN.
 
