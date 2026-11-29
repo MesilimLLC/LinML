@@ -47,12 +47,6 @@ public static class PrepareCommand
         bool json,
         CancellationToken cancellationToken)
     {
-        if (!File.Exists(model))
-        {
-            Console.Error.WriteLine($"Error: Model file not found: {model}");
-            return 2;
-        }
-
         GraphOptimizationLevel? level;
         bool quantize;
         try
@@ -82,6 +76,11 @@ public static class PrepareCommand
             Console.Error.WriteLine("Error: nothing to do; pass --optimize <basic|extended|all> and/or --quantize dynamic");
             return 2;
         }
+        if (!File.Exists(model))
+        {
+            Console.Error.WriteLine($"Error: Model file not found: {model}");
+            return 2;
+        }
 
         try
         {
@@ -92,6 +91,9 @@ public static class PrepareCommand
             string tempOutput = Path.ChangeExtension(output, $"tmp-{Guid.NewGuid():N}.onnx");
             try
             {
+                string outputDirectory = Path.GetDirectoryName(Path.GetFullPath(output))!;
+                Directory.CreateDirectory(outputDirectory);
+
                 if (level is { } optimizationLevel)
                 {
                     var start = System.Diagnostics.Stopwatch.GetTimestamp();

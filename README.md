@@ -646,7 +646,7 @@ linml prepare --model model.onnx --output model.prepared.onnx [options]
 
 #### Options:
 - `--optimize <level>`: ORT graph optimization (`basic`, `extended`, or `all`). `all` may embed hardware-specific transforms, so prefer `extended` for portable artifacts.
-- `--quantize <mode>`: `dynamic` quantizes weights to int8 with no calibration data, via a vendored `onnxruntime`/`onnx` Python install under `~/.local/linml-deps/py-deps` (requires `pip3` or `python3 -m pip`; first use downloads the pinned wheels).
+- `--quantize <mode>`: `dynamic` quantizes weights to int8 with no calibration data, via a vendored `onnxruntime`/`onnx` Python install under `~/.local/linml-deps/py-deps` (requires `python3` and either `pip3` with `--python` support or `python3 -m pip`; first use downloads the pinned wheels).
 - `--json`: Output results as JSON.
 
 Steps run in order (optimize, then quantize) and the output is written atomically: a failed step leaves no partial file. `linml prepare` pairs with `linml compile` for the full AOT path: `linml prepare --optimize extended --quantize dynamic` then `linml compile --provider qnn`.

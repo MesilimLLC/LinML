@@ -15,7 +15,7 @@ public class PrepareCommandTests
     {
         var (exitCode, _, stderr) = await Task.Run(() => CliTestHost.Run(
             "prepare",
-            "--model", CliTestHost.Fixture("model.onnx"),
+            "--model", MissingModelPath(),
             "--output", Path.Combine(Path.GetTempPath(), "linml-prepare-none.onnx")));
 
         Assert.Equal(2, exitCode);
@@ -40,7 +40,7 @@ public class PrepareCommandTests
     {
         var (exitCode, _, stderr) = await Task.Run(() => CliTestHost.Run(
             "prepare",
-            "--model", CliTestHost.Fixture("model.onnx"),
+            "--model", MissingModelPath(),
             "--output", Path.Combine(Path.GetTempPath(), "linml-prepare-badlevel.onnx"),
             "--optimize", "extreme"));
 
@@ -53,7 +53,7 @@ public class PrepareCommandTests
     {
         var (exitCode, _, stderr) = await Task.Run(() => CliTestHost.Run(
             "prepare",
-            "--model", CliTestHost.Fixture("model.onnx"),
+            "--model", MissingModelPath(),
             "--output", Path.Combine(Path.GetTempPath(), "linml-prepare-badquant.onnx"),
             "--quantize", "static"));
 
@@ -141,4 +141,7 @@ public class PrepareCommandTests
             }
         }
     }
+
+    private static string MissingModelPath() =>
+        Path.Combine(Path.GetTempPath(), $"linml-prepare-missing-{Guid.NewGuid():N}.onnx");
 }
