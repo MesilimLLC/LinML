@@ -75,7 +75,7 @@ public static partial class ProbeCommand
     private static (string Status, string Detail) ProbeOne(
         string provider, string model, string inputs, string expected, int timeoutSeconds, bool noCache)
     {
-        string fingerprint = $"{provider}|ort-probe-v1|{Environment.OSVersion.Platform}|{RuntimeInformation()}/{MachineArch()}";
+        string fingerprint = $"{provider}|ort-probe-v2|{Environment.OSVersion.Platform}|{RuntimeInformation()}/{MachineArch()}|ort-{LinML.Catalog.PluginLibraryRegistry.OrtVersion}|ep-{EpBuildIdentity(provider)}|drv-{DriverVersion()}";
         string cachePath = CacheFilePath();
         var cache = LoadCache(cachePath);
         if (!noCache && cache.TryGetValue(fingerprint, out ProbeCacheEntry? hit))
@@ -187,6 +187,79 @@ public static partial class ProbeCommand
         JsonElement data = doc.RootElement.GetProperty("tensors")[0].GetProperty("data");
         return string.Join(",", data.EnumerateArray().Select(v => v.GetDouble().ToString("G17")));
     }
+
+
+    // EP build identity: the vendored plugin library's size and write time, so
+    // re-vendoring a different build invalidates cached verdicts. Built-in EPs
+    // version with ORT itself, which the fingerprint already carries.
+    private static string EpBuildIdentity(string provider)
+    {
+        try
+        {
+            var spec = LinML.Catalog.KnownPlugins.All.FirstOrDefault(k =>
+                string.Equals(k.Id.Value, provider, StringComparison.Ordinal)
+                || string.Equals(k.RegistrationName, provider, StringComparison.Ordinal));
+            if (spec is null)
+            {
+                return "builtin";
+            }
+
+            string path = spec.LibraryPath(LinML.Catalog.ExecutionProviderCatalog.DefaultInstallRoot);
+            if (!File.Exists(path))
+            {
+                return "absent";
+            }
+
+            var info = new FileInfo(path);
+            return $"{info.Length}-{info.LastWriteTimeUtc.Ticks}";
+        }
+        catch
+        {
+            return "unknown";
+        }
+    }
+
+    // NVIDIA driver version, probed once per process; driver upgrades invalidate
+    // cached verdicts because EP behavior can change across driver branches.
+    private static string DriverVersion()
+    {
+        if (_driverVersion is not null)
+        {
+            return _driverVersion;
+        }
+
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "nvidia-smi",
+                Arguments = "--query-gpu=driver_version --format=csv,noheader",
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            using var proc = System.Diagnostics.Process.Start(psi);
+            if (proc is null)
+            {
+                return _driverVersion = "none";
+            }
+
+            if (!proc.WaitForExit(5000))
+            {
+                try { proc.Kill(); } catch { }
+                return _driverVersion = "none";
+            }
+
+            string first = (proc.StandardOutput.ReadLine() ?? string.Empty).Trim();
+            return _driverVersion = string.IsNullOrEmpty(first) ? "none" : first;
+        }
+        catch
+        {
+            return _driverVersion = "none";
+        }
+    }
+
+    private static string? _driverVersion;
 
     private static string CacheFilePath() =>
         Path.Combine(
