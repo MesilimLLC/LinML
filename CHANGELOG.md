@@ -4,6 +4,20 @@ All notable changes to LinML are documented here. This project follows [Semantic
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-11-29
+
+### Added
+- **CUDA 12 TensorRT-RTX variant.** `linml catalog install trt-rtx` now selects the `cu12` or `cu13` wheel by the installed NVIDIA driver version (queried without initializing CUDA), with `LINML_TRT_RTX_CUDA_VARIANT` as an override. cu12 covers x64 only, matching NVIDIA's published matrix; aarch64 remains cu13.
+- **`linml probe`: execution-verified provider probing.** Spawns `linml run` of an embedded tiny fixture model as a sacrificial child process per provider, so a native crash kills only the child, then compares output values against the fixture's expected outputs. Verdicts cache in `~/.cache/linml/probe-cache.json` keyed by provider, platform, ORT version, vendored EP build, and NVIDIA driver version, so repeat probes are cheap and driver or EP upgrades invalidate stale verdicts.
+- **EP device pairings in discovery and `linml providers list`.** `ProviderDiscoveryReport.EpDevices` records which execution provider exposes which hardware device (type, vendor, PCI vendor/device ids) from ORT's `GetEpDevices`. `providers list` prints per-provider device counts and the pairing detail, distinguishing "registered but zero devices here" from a failed EP.
+- **`EpContextCache`: compiled-model cache slice.** Deterministic context-file paths keyed by EP, ORT version, and SHA-256 of the model bytes, plus `ep.context_enable`/`ep.context_file_path` session wiring. Compiled blobs survive process restarts; runtime upgrades invalidate naturally.
+
+### Fixed
+- **linux-arm64 publishes ship a working ONNX Runtime.** `Microsoft.ML.OnnxRuntime.Gpu` has no linux-arm64 native assets, so self-contained arm64 publishes silently omitted `libonnxruntime.so` and every EP failed at the type initializer. The CPU package now supplies the arm64 native binaries for that RID only (compile assets excluded; the managed assembly identity is unchanged). Found and verified on real Qualcomm hardware.
+- **QNN initializes the Hexagon NPU out of the box.** ORT's QNN backend manager leaves `ADSP_LIBRARY_PATH` empty and HTP device creation fails with `QNN_DEVICE_ERROR_INVALID_CONFIG`. LinML now sets it to the vendored plugin directory at registration time when unset or empty (a user-set value wins). Verified on a Qualcomm Dragonwing device: execution on the Hexagon DSP with correct output.
+- **ARM64 CI sources the ONNX Runtime native library from NuGet.** Microsoft publishes no `onnxruntime-linux-aarch64` release tarball for 1.31.0; the job now extracts the arm64 native assets from the CPU nuget package.
+
+
 ## [0.6.0] — 2026-10-22
 
 ### Changed
