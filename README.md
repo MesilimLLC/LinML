@@ -33,6 +33,7 @@ LinML also provides `LinML.Catalog`, the Linux counterpart to WinML's `Execution
   - [Diagnostic Readiness Probe (`linml doctor`)](#diagnostic-readiness-probe-linml-doctor)
   - [Model Inspection (`linml inspect`)](#model-inspection-linml-inspect)
   - [Model Inference (`linml run`)](#model-inference-linml-run)
+  - [Model Compilation (`linml compile`)](#model-compilation-linml-compile)
   - [Benchmarking Suite (`linml bench`)](#benchmarking-suite-linml-bench)
   - [Persistent Session Serving (`linml serve`)](#persistent-session-serving-linml-serve)
 - [Python Client Library (`linml`)](#python-client-library-linml)
@@ -631,6 +632,22 @@ linml run --model model.onnx --inputs inputs.json [options]
 }
 ```
 *(Supports `float32`, `float16`, `int64`, and `int32`)*. See [Input Schema](docs/input-schema.md).
+
+---
+
+### Model Compilation (`linml compile`)
+
+Ahead-of-time compiles an ONNX model for a provider through the ONNX Runtime compile API, producing a self-contained artifact in the EP-context cache (`~/.cache/linml/ep-context/`). Once compiled, `linml run`/`bench`/`serve` automatically prefer the artifact for the exact (provider, ORT version, model digest) key and skip the compile step at session creation; a stale or incompatible artifact falls back to the original model.
+
+```bash
+linml compile --model model.onnx [options]
+```
+
+#### Options:
+- `--provider <name>`: Target provider. When omitted, compiles for every known provider in turn (matrix mode), which doubles as a provider-compatibility check: a compile failure is the strongest compatibility signal available without executing the model.
+- `--json`: Output results as JSON.
+
+Compilation support is provider-dependent: TensorRT-RTX compiles; CPU and CUDA do not implement the compile API and report as non-compiling EPs. Matrix mode isolates per-provider faults, so a missing plugin or absent hardware for one provider does not affect the others.
 
 ---
 

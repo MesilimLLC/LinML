@@ -39,7 +39,7 @@ public sealed class OnnxSessionFactory : IInferenceSessionFactory
         // (provider, ORT version, model digest) key: session creation then skips the
         // compile step entirely. A stale or incompatible artifact falls back to the
         // original model rather than failing the session.
-        string? compiledArtifact = TryFindCompiledArtifact(model, provider);
+        string? compiledArtifact = TryFindCompiledArtifact(model, provider, options);
         InferenceSession session;
         if (compiledArtifact is not null)
         {
@@ -66,7 +66,10 @@ public sealed class OnnxSessionFactory : IInferenceSessionFactory
         return new OnnxInferenceSession(session, model, provider, _logger, enableProfiling);
     }
 
-    private static string? TryFindCompiledArtifact(ModelIdentity model, ProviderId provider)
+    private static string? TryFindCompiledArtifact(
+        ModelIdentity model,
+        ProviderId provider,
+        IReadOnlyDictionary<string, string>? options)
     {
         try
         {
@@ -76,7 +79,11 @@ public sealed class OnnxSessionFactory : IInferenceSessionFactory
                     : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache"),
                 "linml");
             string path = LinML.Catalog.EpContextCache.CompiledModelPath(
-                cacheRoot, provider.Value, OnnxRuntimeDiagnostics.GetRuntimeVersion(), File.ReadAllBytes(model.Path));
+                cacheRoot,
+                provider.Value,
+                OnnxRuntimeDiagnostics.GetRuntimeVersion(),
+                LinML.Catalog.EpContextCache.ModelDigest(model.Path),
+                options);
             return File.Exists(path) ? path : null;
         }
         catch (Exception)

@@ -43,7 +43,13 @@ public static class OnnxCompiler
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+            // GetFullPath first: for a bare filename GetDirectoryName returns "" (not a
+            // usable directory), which Directory.CreateDirectory rejects.
+            string? outputDir = Path.GetDirectoryName(Path.GetFullPath(outputPath));
+            if (!string.IsNullOrEmpty(outputDir))
+            {
+                Directory.CreateDirectory(outputDir);
+            }
             using var sessionOptions = new SessionOptions();
             EpAppender.Append(sessionOptions, provider, options, epLibraries);
 

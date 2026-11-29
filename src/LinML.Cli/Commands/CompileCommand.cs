@@ -45,6 +45,14 @@ public static class CompileCommand
                 return 2;
             }
 
+            // Matrix mode compiles one artifact per provider; a single --output path
+            // would be overwritten by each iteration and only the last one survived.
+            if (output is not null && providerName is null)
+            {
+                Console.Error.WriteLine("Error: --output requires --provider (matrix mode writes one artifact per provider)");
+                return 2;
+            }
+
             try
             {
                 var epOptions = ProviderArgs.ParseEpOptions(epOptionArgs);
@@ -53,7 +61,7 @@ public static class CompileCommand
                 // bundled dependency libraries only for the requested provider, so it
                 // must run per target inside the loop, exactly like `linml run`.
 
-                byte[] modelBytes = File.ReadAllBytes(model);
+                string modelDigest = EpContextCache.ModelDigest(model);
                 string ortVersion = OnnxRuntimeDiagnostics.GetRuntimeVersion();
 
                 var targets = new List<ProviderId>();
@@ -83,8 +91,9 @@ public static class CompileCommand
                 bool anySuccess = false;
                 foreach (var target in targets)
                 {
+                    var scopedOptions = ProviderArgs.OptionsForProvider(epOptions, target);
                     string artifact = output ?? EpContextCache.CompiledModelPath(
-                        CacheRoot(), target.Value, ortVersion, modelBytes);
+                        CacheRoot(), target.Value, ortVersion, modelDigest, scopedOptions);
                     OnnxCompiler.CompileOutcome outcome;
                     try
                     {
@@ -92,8 +101,7 @@ public static class CompileCommand
                             ProviderArgs.ResolveEpLibraries(epLibraryArgs, target),
                             epLibraryArgs, requiredProvider: target);
                         outcome = OnnxCompiler.CompileForProvider(
-                            model, target, artifact,
-                            ProviderArgs.OptionsForProvider(epOptions, target), epLibraries);
+                            model, target, artifact, scopedOptions, epLibraries);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
