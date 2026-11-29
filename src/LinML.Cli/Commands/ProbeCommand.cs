@@ -188,7 +188,6 @@ public static partial class ProbeCommand
         return string.Join(",", data.EnumerateArray().Select(v => v.GetDouble().ToString("G17")));
     }
 
-
     // EP build identity: the vendored plugin library's size and write time, so
     // re-vendoring a different build invalidates cached verdicts. Built-in EPs
     // version with ORT itself, which the fingerprint already carries.
