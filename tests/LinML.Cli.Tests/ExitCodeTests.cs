@@ -16,6 +16,50 @@ public class ExitCodeTests
     private static bool HasTinyFixture() =>
         File.Exists(CliTestHost.Fixture("model.onnx")) && File.Exists(CliTestHost.Fixture("inputs.json"));
 
+    [Theory]
+    [InlineData("--provider", "not-a-provider", "Unknown provider")]
+    [InlineData("--ep-option", "missing-value", "Invalid --ep-option")]
+    public void Compile_InvalidArgument_Returns2(string option, string value, string error)
+    {
+        string model = Path.GetTempFileName();
+        try
+        {
+            var (exitCode, _, stderr) = CliTestHost.Run("compile", "--model", model, option, value);
+            Assert.Equal(2, exitCode);
+            Assert.Contains(error, stderr);
+        }
+        finally
+        {
+            File.Delete(model);
+        }
+    }
+
+    [Fact]
+    public void Compile_Matrix_ReportsBadLibraryOnlyForItsProvider()
+    {
+        var directory = Directory.CreateTempSubdirectory("linml-matrix-");
+        try
+        {
+            string model = Path.Combine(directory.FullName, "model.onnx");
+            File.WriteAllText(model, "invalid ONNX model");
+            string missingLibrary = Path.Combine(directory.FullName, "missing-qnn.so");
+            var (exitCode, stdout, _) = CliTestHost.Run(
+                "compile", "--model", model, "--ep-library", $"QNNExecutionProvider={missingLibrary}", "--json");
+
+            Assert.Equal(1, exitCode);
+            using var doc = JsonDocument.Parse(stdout);
+            var matchingRows = doc.RootElement.EnumerateArray().Where(row =>
+                row.GetProperty("detail").GetString()!.Contains(missingLibrary, StringComparison.Ordinal));
+            var failed = Assert.Single(matchingRows);
+            Assert.Equal("QNNExecutionProvider", failed.GetProperty("provider").GetString());
+            Assert.False(failed.GetProperty("success").GetBoolean());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Run_Cpu_Returns0_WithExpectedOutput()
     {

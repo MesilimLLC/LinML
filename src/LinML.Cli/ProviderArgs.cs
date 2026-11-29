@@ -429,6 +429,15 @@ public static class ProviderArgs
         }
     }
 
+    internal static bool IsMappingFor(string key, ProviderId provider)
+    {
+        var spec = KnownPlugins.All.FirstOrDefault(p => p.Id == provider);
+        return spec is not null
+            ? IsMappingFor(key, spec)
+            : string.Equals(key, provider.Value, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(key, GetShortName(provider), StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsMappingFor(string key, LinML.Catalog.PluginPackageSpec spec)
     {
         string shortName = GetShortName(spec.Id);

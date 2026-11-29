@@ -71,4 +71,43 @@ public class CompiledModelPathTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Fact]
+    public void Snapshot_preserves_nested_external_data_and_digest()
+    {
+        var directory = Directory.CreateTempSubdirectory("linml-digest-");
+        try
+        {
+            string source = Directory.CreateDirectory(Path.Combine(directory.FullName, "source")).FullName;
+            string destination = Directory.CreateDirectory(Path.Combine(directory.FullName, "snapshot")).FullName;
+            string model = Path.Combine(source, "model.onnx");
+            string weightsDir = Directory.CreateDirectory(Path.Combine(source, "weights")).FullName;
+            string weights = Path.Combine(weightsDir, "model.data");
+            string unrelated = Path.Combine(weightsDir, "unrelated.data");
+
+            // Put the nested path across the streaming read boundary.
+            using (var stream = File.Create(model))
+            {
+                stream.Position = (1 << 20) - 4;
+                stream.Write("weights/model.data"u8);
+            }
+            File.WriteAllBytes(weights, [1, 2, 3]);
+            string digest = EpContextCache.ModelDigest(model);
+            File.WriteAllBytes(unrelated, [8, 9]);
+            Assert.Equal(digest, EpContextCache.ModelDigest(model));
+
+            string snapshot = EpContextCache.CopyModelSnapshot(model, destination);
+            Assert.Equal(digest, EpContextCache.ModelDigest(snapshot));
+            Assert.False(File.Exists(Path.Combine(destination, "weights", "unrelated.data")));
+
+            File.WriteAllBytes(weights, [4, 5, 6]);
+            Assert.NotEqual(digest, EpContextCache.ModelDigest(model));
+            File.WriteAllText(model, "new source model");
+            Assert.Equal(digest, EpContextCache.ModelDigest(snapshot));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 }

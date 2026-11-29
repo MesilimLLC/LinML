@@ -637,7 +637,7 @@ linml run --model model.onnx --inputs inputs.json [options]
 
 ### Model Compilation (`linml compile`)
 
-Ahead-of-time compiles an ONNX model for a provider through the ONNX Runtime compile API, producing a self-contained artifact in the EP-context cache (`~/.cache/linml/ep-context/`). Once compiled, `linml run`/`bench`/`serve` automatically prefer the artifact for the exact (provider, ORT version, model digest) key and skip the compile step at session creation; a stale or incompatible artifact falls back to the original model.
+Ahead-of-time compiles an ONNX model for a provider through the ONNX Runtime compile API, producing a self-contained artifact in the EP-context cache (`~/.cache/linml/ep-context/`). Once compiled, `linml run`/`bench`/`serve` automatically prefer the artifact for the exact (provider, ORT version, model digest) key and skip the ahead-of-time (AOT) compile step at session creation. TensorRT-RTX still compiles its engine just in time when loading the artifact; setting `nv_runtime_cache_path` can reduce that cost on subsequent loads. A stale or incompatible artifact falls back to the original model.
 
 ```bash
 linml compile --model model.onnx [options]

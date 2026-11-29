@@ -57,23 +57,33 @@ public static class CompileCommand
                 return 2;
             }
 
+            List<ProviderId>? targets;
+            IReadOnlyDictionary<string, string> epOptions;
             try
             {
-                var targets = ResolveTargets(providerName);
+                targets = ResolveTargets(providerName);
                 if (targets is null)
                 {
                     Console.Error.WriteLine($"Error: Unknown provider: {providerName}");
                     return 2;
                 }
 
-                var epOptions = ProviderArgs.ParseEpOptions(epOptionArgs);
-                string modelDigest = EpContextCache.ModelDigest(model);
+                epOptions = ProviderArgs.ParseEpOptions(epOptionArgs);
+            }
+            catch (ArgumentException ex)
+            {
+                Console.Error.WriteLine($"Error: {ex.Message}");
+                return 2;
+            }
+
+            try
+            {
                 string ortVersion = OnnxRuntimeDiagnostics.GetRuntimeVersion();
 
                 var rows = new List<MatrixRow>();
                 foreach (var target in targets)
                 {
-                    rows.Add(CompileTarget(model, target, output, modelDigest, ortVersion, epOptions, epLibraryArgs));
+                    rows.Add(CompileTarget(model, target, output, ortVersion, epOptions, epLibraryArgs, matrix: providerName is null));
                 }
 
                 WriteRows(rows, json);
@@ -129,14 +139,12 @@ public static class CompileCommand
         string model,
         ProviderId target,
         string? output,
-        string modelDigest,
         string ortVersion,
         IReadOnlyDictionary<string, string> epOptions,
-        string[] epLibraryArgs)
+        string[] epLibraryArgs,
+        bool matrix)
     {
-        var scopedOptions = ProviderArgs.OptionsForProvider(epOptions, target);
-        string artifact = output ?? EpContextCache.CompiledModelPath(
-            CacheRoot(), target.Value, ortVersion, modelDigest, scopedOptions);
+        string? artifact = output;
         OnnxCompiler.CompileOutcome outcome;
         try
         {
@@ -144,22 +152,34 @@ public static class CompileCommand
             // variant (e.g. the WSL2-patched trt-rtx build) and preloads bundled
             // dependency libraries only for the requested provider, so it runs per
             // target, exactly like `linml run`.
-            var epLibraries = ProviderArgs.RegisterEpLibraries(
-                ProviderArgs.ResolveEpLibraries(epLibraryArgs, target),
-                epLibraryArgs, requiredProvider: target);
-            outcome = OnnxCompiler.CompileForProvider(
-                model, target, artifact, scopedOptions, epLibraries);
-
-            // The artifact key derives from a digest of the model taken before
-            // compilation while the compiler reads the file again. If the file changed
-            // in between, the artifact would be valid content keyed to the wrong digest
-            // and would silently serve the wrong weights, so discard it and report failure.
-            if (outcome.Success && output is null
-                && !string.Equals(EpContextCache.ModelDigest(model), modelDigest, StringComparison.Ordinal))
+            var mappings = ProviderArgs.ResolveEpLibraries(epLibraryArgs, target);
+            IEnumerable<string> explicitArgs = epLibraryArgs;
+            if (matrix)
             {
-                TryDelete(artifact);
-                outcome = new OnnxCompiler.CompileOutcome(
-                    false, "model file changed during compilation; artifact discarded", outcome.Duration, 0);
+                mappings = mappings.Where(kv => ProviderArgs.IsMappingFor(kv.Key, target))
+                    .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+                explicitArgs = epLibraryArgs.Where(arg =>
+                {
+                    int split = arg.IndexOf('=');
+                    return split > 0 && ProviderArgs.IsMappingFor(arg[..split].Trim(), target);
+                });
+            }
+            var epLibraries = ProviderArgs.RegisterEpLibraries(mappings, explicitArgs, requiredProvider: target);
+
+            var snapshotDirectory = Directory.CreateTempSubdirectory("linml-compile-");
+            try
+            {
+                string snapshot = EpContextCache.CopyModelSnapshot(model, snapshotDirectory.FullName);
+                string modelDigest = EpContextCache.ModelDigest(snapshot);
+                var scopedOptions = ProviderArgs.OptionsForProvider(epOptions, target);
+                artifact ??= EpContextCache.CompiledModelPath(
+                    CacheRoot(), target.Value, ortVersion, modelDigest, scopedOptions);
+                outcome = OnnxCompiler.CompileForProvider(
+                    snapshot, target, artifact, scopedOptions, epLibraries);
+            }
+            finally
+            {
+                snapshotDirectory.Delete(recursive: true);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -192,23 +212,6 @@ public static class CompileCommand
         foreach (var r in rows)
         {
             Console.WriteLine($"{r.Provider,-12} {(r.Success ? "compiled" : "failed"),-9} {r.Detail}");
-        }
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
         }
     }
 

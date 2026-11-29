@@ -84,73 +84,110 @@ public static class EpContextCache
     }
 
     /// <summary>
-    /// Streaming SHA-256 identity of a model: the .onnx file plus any sibling files it
-    /// references as external tensor data. Those weights live outside the .onnx
-    /// protobuf, so hashing only the .onnx would let a weight update reuse a stale
-    /// compiled artifact. A sibling is treated as referenced when its file name occurs
-    /// in the model bytes (a superset is safe: it only adds invalidation). Only
-    /// non-recursive siblings are considered. Never buffers the whole model in memory.
+    /// Streaming SHA-256 identity of a model: the .onnx file plus external tensor
+    /// data from its directory tree. A file is treated as referenced when its UTF-8
+    /// relative path occurs in the model bytes (a superset only adds invalidation).
     /// </summary>
     public static string ModelDigest(string modelPath)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelPath);
         string fullPath = Path.GetFullPath(modelPath);
         string dir = Path.GetDirectoryName(fullPath)!;
-        string self = Path.GetFileName(fullPath);
-
-        var siblings = new List<(string Name, byte[] Bytes)>();
-        foreach (string file in Directory.EnumerateFiles(dir))
-        {
-            string name = Path.GetFileName(file);
-            if (!string.Equals(name, self, StringComparison.Ordinal))
-            {
-                siblings.Add((name, Encoding.UTF8.GetBytes(name)));
-            }
-        }
-        int maxNameLength = 0;
-        foreach (var s in siblings)
-        {
-            maxNameLength = Math.Max(maxNameLength, s.Bytes.Length);
-        }
-
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var referenced = new SortedSet<string>(StringComparer.Ordinal);
-
-        const int ChunkSize = 1 << 20;
-        byte[] scratch = new byte[ChunkSize + maxNameLength];
-        int carry = 0;
-        using (var model = File.OpenRead(fullPath))
+        var referenced = ScanModel(fullPath, fullPath, hash);
+        if (referenced.Count > 0)
         {
-            int read;
-            while ((read = model.Read(scratch, carry, ChunkSize)) > 0)
+            byte[] scratch = new byte[ChunkSize];
+            foreach (string path in referenced)
             {
-                hash.AppendData(scratch, carry, read);
-                ReadOnlySpan<byte> window = scratch.AsSpan(0, carry + read);
-                foreach (var s in siblings)
+                hash.AppendData(Encoding.UTF8.GetBytes("\n" + path + "\n"));
+                using var external = File.OpenRead(Path.Combine(dir, path));
+                int read;
+                while ((read = external.Read(scratch)) > 0)
                 {
-                    if (!referenced.Contains(s.Name) && window.IndexOf(new ReadOnlySpan<byte>(s.Bytes)) >= 0)
-                    {
-                        referenced.Add(s.Name);
-                    }
+                    hash.AppendData(scratch, 0, read);
                 }
-                // Keep just enough tail to match a name that straddles the next chunk.
-                int keep = Math.Min(Math.Max(maxNameLength - 1, 0), window.Length);
-                Buffer.BlockCopy(scratch, window.Length - keep, scratch, 0, keep);
-                carry = keep;
             }
         }
-
-        foreach (string name in referenced)
-        {
-            hash.AppendData(Encoding.UTF8.GetBytes("\n" + name + "\n"));
-            using var external = File.OpenRead(Path.Combine(dir, name));
-            while ((carry = external.Read(scratch, 0, scratch.Length)) > 0)
-            {
-                hash.AppendData(scratch, 0, carry);
-            }
-        }
-
         return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Copies the model and its referenced external data into an empty private
+    /// directory owned by the caller, preserving paths relative to the model.
+    /// </summary>
+    public static string CopyModelSnapshot(string modelPath, string snapshotDirectory)
+    {
+        string source = Path.GetFullPath(modelPath);
+        string dir = Path.GetDirectoryName(source)!;
+        string snapshot = Path.Combine(snapshotDirectory, Path.GetFileName(source));
+        File.Copy(source, snapshot);
+        // Discover weights from the copied graph, even if the source graph changes.
+        foreach (string path in ScanModel(snapshot, source))
+        {
+            string destination = Path.Combine(snapshotDirectory, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(Path.Combine(dir, path), destination);
+        }
+        return snapshot;
+    }
+
+    private const int ChunkSize = 1 << 20;
+
+    private static SortedSet<string> ScanModel(string modelPath, string sourcePath, IncrementalHash? hash = null)
+    {
+        string dir = Path.GetDirectoryName(sourcePath)!;
+        // Follow file links as before, but do not recurse through linked directories.
+        var files = new System.IO.Enumeration.FileSystemEnumerable<string>(
+            dir, (ref System.IO.Enumeration.FileSystemEntry entry) => entry.ToFullPath(),
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = true })
+        {
+            ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => !entry.IsDirectory,
+            ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) =>
+                (entry.Attributes & FileAttributes.ReparsePoint) == 0,
+        };
+        var candidates = new List<(string Path, byte[] Bytes)>();
+        int maxPathLength = 0;
+        foreach (string file in files)
+        {
+            if (string.Equals(file, sourcePath, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string relative = Path.GetRelativePath(dir, file);
+            string normalized = relative.Replace(Path.DirectorySeparatorChar, '/');
+            byte[] bytes = Encoding.UTF8.GetBytes(normalized);
+            candidates.Add((normalized, bytes));
+            if (normalized != relative)
+            {
+                candidates.Add((normalized, Encoding.UTF8.GetBytes(relative)));
+            }
+            maxPathLength = Math.Max(maxPathLength, bytes.Length);
+        }
+
+        var referenced = new SortedSet<string>(StringComparer.Ordinal);
+        byte[] scratch = new byte[ChunkSize + maxPathLength];
+        int carry = 0;
+        using var model = File.OpenRead(modelPath);
+        int read;
+        while ((read = model.Read(scratch, carry, ChunkSize)) > 0)
+        {
+            hash?.AppendData(scratch, carry, read);
+            ReadOnlySpan<byte> window = scratch.AsSpan(0, carry + read);
+            foreach (var (path, bytes) in candidates)
+            {
+                if (!referenced.Contains(path) && window.IndexOf(bytes) >= 0)
+                {
+                    referenced.Add(path);
+                }
+            }
+            // Keep enough tail to match a path that straddles the next chunk.
+            int keep = Math.Min(Math.Max(maxPathLength - 1, 0), window.Length);
+            Buffer.BlockCopy(scratch, window.Length - keep, scratch, 0, keep);
+            carry = keep;
+        }
+        return referenced;
     }
 
     /// <summary>
