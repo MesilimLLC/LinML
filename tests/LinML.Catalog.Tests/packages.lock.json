@@ -10,13 +10,13 @@
       },
       "Microsoft.ML.OnnxRuntime.Gpu": {
         "type": "Direct",
-        "requested": "[1.31.0, )",
-        "resolved": "1.31.0",
-        "contentHash": "TzlxAN71FyH/LdgW0bjQsVSSEm3bSukc449bTWh1xNUx9JQOEBtT5yAEJTHr2o60JBYOKIcxzQvsBFPFn/hjnA==",
+        "requested": "[1.32.0, )",
+        "resolved": "1.32.0",
+        "contentHash": "vSvOAd9Ku/eUshgL64ZOmzG6KU8mX7DMs8CE5LEEjp9pd2ljBy/jRzWqsuq6UPpiV1G9RjKRG0mrrLjRSTKgDg==",
         "dependencies": {
-          "Microsoft.ML.OnnxRuntime.Gpu.Linux": "1.31.0",
-          "Microsoft.ML.OnnxRuntime.Gpu.Windows": "1.31.0",
-          "Microsoft.ML.OnnxRuntime.Managed": "1.31.0"
+          "Microsoft.ML.OnnxRuntime.Gpu.Linux": "1.32.0",
+          "Microsoft.ML.OnnxRuntime.Gpu.Windows": "1.32.0",
+          "Microsoft.ML.OnnxRuntime.Managed": "1.32.0"
         }
       },
       "Microsoft.NET.Test.Sdk": {
@@ -53,18 +53,18 @@
       },
       "Microsoft.ML.OnnxRuntime.Gpu.Linux": {
         "type": "Transitive",
-        "resolved": "1.31.0",
-        "contentHash": "lX6jDc8Xm3IZMKdUgyteT9PaMVMDSthBa7xJ2bqWo2QR3NbX439bDlUvlkVOeLkWbNz4Cw69vEgnTOIzyK1GAQ==",
+        "resolved": "1.32.0",
+        "contentHash": "aaehsAak4GLDAZ8qhoHq7YYqYbk7Qd6o0H98ly3/e2eTak96tA+rfKXNyuxpmOWA7vXbrihmOKgWMv6FizdA9w==",
         "dependencies": {
-          "Microsoft.ML.OnnxRuntime.Managed": "1.31.0"
+          "Microsoft.ML.OnnxRuntime.Managed": "1.32.0"
         }
       },
       "Microsoft.ML.OnnxRuntime.Gpu.Windows": {
         "type": "Transitive",
-        "resolved": "1.31.0",
-        "contentHash": "Hm5ysNQmVDDYDK0wdND2gN5tGbgM0qEu7rL+HrEyi1zNadBKK1k9hXdIacBLc6kyIY4d2DsxXp5vrBJROn189w==",
+        "resolved": "1.32.0",
+        "contentHash": "UBlnHKb6QebhsL6EqQ59OteK09Vfsnw2RuyGHtZt+bmtE05By/ZG26MsQFMOSwjSiNez9U+qO3TPn+Sz00JhAA==",
         "dependencies": {
-          "Microsoft.ML.OnnxRuntime.Managed": "1.31.0"
+          "Microsoft.ML.OnnxRuntime.Managed": "1.32.0"
         }
       },
       "Microsoft.TestPlatform.ObjectModel": {
@@ -134,8 +134,8 @@
       "linml.catalog": {
         "type": "Project",
         "dependencies": {
-          "LinML.Contracts": "[1.0.0, )",
-          "Microsoft.ML.OnnxRuntime.Managed": "[1.31.0, )"
+          "LinML.Contracts": "[0.6.1, )",
+          "Microsoft.ML.OnnxRuntime.Managed": "[1.32.0, )"
         }
       },
       "linml.contracts": {
@@ -143,9 +143,9 @@
       },
       "Microsoft.ML.OnnxRuntime.Managed": {
         "type": "CentralTransitive",
-        "requested": "[1.31.0, )",
-        "resolved": "1.31.0",
-        "contentHash": "o9nvEiddLLlAMOHN0XZ/06Oal0W6S7iWiSb8lzQAwfQKNOZtX4C8he5/I7Mc/DlSprNfovAW6kCkwX2BAE0JHw==",
+        "requested": "[1.32.0, )",
+        "resolved": "1.32.0",
+        "contentHash": "ApCfJdeUnrO4v+9KWtxnm/Uk3UlzdbNqGb64uBXh85RToxYbW1COJM/avDj3INNTwfEE6LUIWaJIxov0YWNa1g==",
         "dependencies": {
           "System.Numerics.Tensors": "9.0.0"
         }
@@ -154,18 +154,18 @@
     "net10.0/linux-x64": {
       "Microsoft.ML.OnnxRuntime.Gpu.Linux": {
         "type": "Transitive",
-        "resolved": "1.31.0",
-        "contentHash": "lX6jDc8Xm3IZMKdUgyteT9PaMVMDSthBa7xJ2bqWo2QR3NbX439bDlUvlkVOeLkWbNz4Cw69vEgnTOIzyK1GAQ==",
+        "resolved": "1.32.0",
+        "contentHash": "aaehsAak4GLDAZ8qhoHq7YYqYbk7Qd6o0H98ly3/e2eTak96tA+rfKXNyuxpmOWA7vXbrihmOKgWMv6FizdA9w==",
         "dependencies": {
-          "Microsoft.ML.OnnxRuntime.Managed": "1.31.0"
+          "Microsoft.ML.OnnxRuntime.Managed": "1.32.0"
         }
       },
       "Microsoft.ML.OnnxRuntime.Gpu.Windows": {
         "type": "Transitive",
-        "resolved": "1.31.0",
-        "contentHash": "Hm5ysNQmVDDYDK0wdND2gN5tGbgM0qEu7rL+HrEyi1zNadBKK1k9hXdIacBLc6kyIY4d2DsxXp5vrBJROn189w==",
+        "resolved": "1.32.0",
+        "contentHash": "UBlnHKb6QebhsL6EqQ59OteK09Vfsnw2RuyGHtZt+bmtE05By/ZG26MsQFMOSwjSiNez9U+qO3TPn+Sz00JhAA==",
         "dependencies": {
-          "Microsoft.ML.OnnxRuntime.Managed": "1.31.0"
+          "Microsoft.ML.OnnxRuntime.Managed": "1.32.0"
         }
       }
     }

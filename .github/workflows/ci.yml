@@ -75,7 +75,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     env:
-      LD_LIBRARY_PATH: /tmp/onnxruntime-linux-aarch64-1.31.0/lib:${LD_LIBRARY_PATH}
+      LD_LIBRARY_PATH: /tmp/onnxruntime-linux-aarch64-1.32.0/lib:${LD_LIBRARY_PATH}
 
     steps:
       - name: Checkout
@@ -84,7 +84,7 @@ jobs:
       - name: Install ONNX Runtime native libraries (ARM64)
         run: |
           # Install ONNX Runtime native libraries for ARM64
-          ORT_VERSION="1.31.0"
+          ORT_VERSION="1.32.0"
           # Microsoft publishes no linux-aarch64 release tarball; the CPU nuget
           # package carries the arm64 native assets.
           curl -fsSL "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/${ORT_VERSION}" -o /tmp/ort.nupkg
@@ -130,7 +130,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      LD_LIBRARY_PATH: /tmp/onnxruntime-linux-aarch64-1.31.0/lib:${LD_LIBRARY_PATH}
+      LD_LIBRARY_PATH: /tmp/onnxruntime-linux-aarch64-1.32.0/lib:${LD_LIBRARY_PATH}
 
     steps:
       - name: Checkout
