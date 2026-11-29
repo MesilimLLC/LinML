@@ -34,72 +34,79 @@ public static class CompileCommand
         command.Options.Add(epOptionOption);
         command.Options.Add(epLibraryOption);
 
-        command.SetAction(parseResult =>
-        {
-            var model = parseResult.GetValue(modelOption)!;
-            var providerName = parseResult.GetValue(providerOption);
-            var output = parseResult.GetValue(outputOption);
-            var epOptionArgs = parseResult.GetValue(epOptionOption) ?? [];
-            var epLibraryArgs = parseResult.GetValue(epLibraryOption) ?? [];
-            var json = parseResult.GetValue(jsonOption);
-
-            if (!File.Exists(model))
-            {
-                Console.Error.WriteLine($"Error: Model file not found: {model}");
-                return 2;
-            }
-
-            // Matrix mode compiles one artifact per provider; a single --output path
-            // would be overwritten by each iteration and only the last one survived.
-            if (output is not null && providerName is null)
-            {
-                Console.Error.WriteLine("Error: --output requires --provider (matrix mode writes one artifact per provider)");
-                return 2;
-            }
-
-            List<ProviderId>? targets;
-            IReadOnlyDictionary<string, string> epOptions;
-            try
-            {
-                targets = ResolveTargets(providerName);
-                if (targets is null)
-                {
-                    Console.Error.WriteLine($"Error: Unknown provider: {providerName}");
-                    return 2;
-                }
-
-                epOptions = ProviderArgs.ParseEpOptions(epOptionArgs);
-            }
-            catch (ArgumentException ex)
-            {
-                Console.Error.WriteLine($"Error: {ex.Message}");
-                return 2;
-            }
-
-            try
-            {
-                string ortVersion = OnnxRuntimeDiagnostics.GetRuntimeVersion();
-
-                var rows = new List<MatrixRow>();
-                foreach (var target in targets)
-                {
-                    rows.Add(CompileTarget(model, target, output, ortVersion, epOptions, epLibraryArgs, matrix: providerName is null));
-                }
-
-                WriteRows(rows, json);
-
-                // With a single explicit provider the exit code is the verdict; in matrix
-                // mode success means at least one provider compiled the model.
-                return rows.Any(r => r.Success) ? 0 : 1;
-            }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine($"Error: {ex.Message}");
-                return 1;
-            }
-        });
+        command.SetAction(parseResult => Execute(
+            parseResult.GetValue(modelOption)!,
+            parseResult.GetValue(providerOption),
+            parseResult.GetValue(outputOption),
+            parseResult.GetValue(epOptionOption) ?? [],
+            parseResult.GetValue(epLibraryOption) ?? [],
+            parseResult.GetValue(jsonOption)));
 
         return command;
+    }
+
+    private static int Execute(
+        string model,
+        string? providerName,
+        string? output,
+        string[] epOptionArgs,
+        string[] epLibraryArgs,
+        bool json)
+    {
+        if (!File.Exists(model))
+        {
+            Console.Error.WriteLine($"Error: Model file not found: {model}");
+            return 2;
+        }
+
+        // Matrix mode compiles one artifact per provider; a single --output path
+        // would be overwritten by each iteration and only the last one survived.
+        if (output is not null && providerName is null)
+        {
+            Console.Error.WriteLine("Error: --output requires --provider (matrix mode writes one artifact per provider)");
+            return 2;
+        }
+
+        List<ProviderId>? targets;
+        IReadOnlyDictionary<string, string> epOptions;
+        try
+        {
+            targets = ResolveTargets(providerName);
+            if (targets is null)
+            {
+                Console.Error.WriteLine($"Error: Unknown provider: {providerName}");
+                return 2;
+            }
+
+            epOptions = ProviderArgs.ParseEpOptions(epOptionArgs);
+        }
+        catch (ArgumentException ex)
+        {
+            Console.Error.WriteLine($"Error: {ex.Message}");
+            return 2;
+        }
+
+        try
+        {
+            string ortVersion = OnnxRuntimeDiagnostics.GetRuntimeVersion();
+
+            var rows = new List<MatrixRow>();
+            foreach (var target in targets)
+            {
+                rows.Add(CompileTarget(model, target, output, ortVersion, epOptions, epLibraryArgs, matrix: providerName is null));
+            }
+
+            WriteRows(rows, json);
+
+            // With a single explicit provider the exit code is the verdict; in matrix
+            // mode success means at least one provider compiled the model.
+            return rows.Any(r => r.Success) ? 0 : 1;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error: {ex.Message}");
+            return 1;
+        }
     }
 
     /// <summary>
