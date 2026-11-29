@@ -136,6 +136,108 @@ public class SetupCommandTests
         Assert.DoesNotContain(recs, r => r.ShortName == "migraphx");
     }
 
+
+    [Fact]
+    public void DetermineRecommendations_Arm64HexagonNpu_SelectsQnn()
+    {
+        var hw = new SetupCommand.HostHardwareInfo(
+            Cpu: new SetupCommand.CpuInfo("arm64", "Qualcomm", "QCS6490", 8, false),
+            Devices: [],
+            HasAmdRocm: false,
+            IsWsl2: false,
+            HasHexagonNpu: true);
+
+        var recs = SetupCommand.DetermineRecommendations(hw, all: false);
+
+        var qnn = Assert.Single(recs, r => r.ShortName == "qnn");
+        Assert.Contains("Hexagon", qnn.Reason);
+    }
+
+    [Fact]
+    public void DetermineRecommendations_Arm64WithoutHexagon_NoQnn()
+    {
+        var hw = new SetupCommand.HostHardwareInfo(
+            Cpu: new SetupCommand.CpuInfo("arm64", "ARM", "Neoverse-N1", 4, false),
+            Devices: [],
+            HasAmdRocm: false,
+            IsWsl2: false,
+            HasHexagonNpu: false);
+
+        var recs = SetupCommand.DetermineRecommendations(hw, all: false);
+
+        Assert.DoesNotContain(recs, r => r.ShortName == "qnn");
+    }
+
+    [Fact]
+    public void DetermineRecommendations_X64WithHexagonEvidence_NoQnn()
+    {
+        // Hexagon evidence on x64 is not a real configuration, but the architecture
+        // guard must be what decides, so the recommendation stays off x64 regardless.
+        var hw = new SetupCommand.HostHardwareInfo(
+            Cpu: new SetupCommand.CpuInfo("x64", "AMD", "Ryzen", 16, true),
+            Devices: [],
+            HasAmdRocm: false,
+            IsWsl2: false,
+            HasHexagonNpu: true);
+
+        var recs = SetupCommand.DetermineRecommendations(hw, all: false);
+
+        Assert.DoesNotContain(recs, r => r.ShortName == "qnn");
+    }
+
+    [Fact]
+    public void ProbeHexagonNpu_FastrpcNode_Detected()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "linml-fastrpc-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            File.WriteAllText(Path.Combine(root, "fastrpc-cdsp"), string.Empty);
+
+            Assert.True(SetupCommand.ProbeHexagonNpu(devRoot: root, remoteprocRoot: Path.Combine(root, "no-such-dir")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ProbeHexagonNpu_RemoteprocCdspFirmware_Detected()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "linml-rproc-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string rproc = Path.Combine(root, "remoteproc", "remoteproc0");
+            Directory.CreateDirectory(rproc);
+            File.WriteAllText(Path.Combine(rproc, "firmware"), "qcom/qcs6490/cdsp.mbn");
+
+            Assert.True(SetupCommand.ProbeHexagonNpu(devRoot: Path.Combine(root, "no-dev"), remoteprocRoot: Path.Combine(root, "remoteproc")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ProbeHexagonNpu_UnrelatedFirmware_NotDetected()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "linml-rproc-none-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string rproc = Path.Combine(root, "remoteproc", "remoteproc0");
+            Directory.CreateDirectory(rproc);
+            File.WriteAllText(Path.Combine(rproc, "firmware"), "am335x-pru-fw");
+
+            Assert.False(SetupCommand.ProbeHexagonNpu(devRoot: Path.Combine(root, "no-dev"), remoteprocRoot: Path.Combine(root, "remoteproc")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public void DetermineRecommendations_AmdRocm_SelectsMigraphX()
     {

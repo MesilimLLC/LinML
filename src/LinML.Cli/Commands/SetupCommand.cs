@@ -371,7 +371,9 @@ public static class SetupCommand
         bool isWsl2 = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WSL_DISTRO_NAME"))
                       || File.Exists("/proc/sys/fs/binfmt_misc/WSLInterop");
 
-        return new HostHardwareInfo(cpu, devices, hasAmdRocm, isWsl2);
+        bool hasHexagonNpu = ProbeHexagonNpu();
+
+        return new HostHardwareInfo(cpu, devices, hasAmdRocm, isWsl2, hasHexagonNpu);
     }
 
     /// <summary>
@@ -386,6 +388,54 @@ public static class SetupCommand
             || File.Exists("/opt/rocm/lib/libmigraphx_c.so")
             || IsCommandOnPath("rocm-smi");
         return hasKfd && hasRocmUserspace;
+    }
+
+    /// <summary>
+    /// Whether a Qualcomm Hexagon NPU is visible: fastrpc device nodes, or remoteproc
+    /// instances running ADSP/CDSP firmware. This is the driver layer QNN's HTP backend
+    /// needs; it is present on Qualcomm Linux and Ubuntu images for Snapdragon/Dragonwing
+    /// SoCs and absent everywhere else. Verified on a Dragonwing QCS-class device where
+    /// the remoteprocs run the DSP firmware out of the box.
+    /// </summary>
+    internal static bool ProbeHexagonNpu(string devRoot = "/dev", string remoteprocRoot = "/sys/class/remoteproc")
+    {
+        try
+        {
+            if (Directory.Exists(devRoot) && Directory.GetFiles(devRoot, "fastrpc-*").Length > 0)
+            {
+                return true;
+            }
+        }
+        catch (IOException)
+        {
+        }
+
+        try
+        {
+            if (Directory.Exists(remoteprocRoot))
+            {
+                foreach (string entry in Directory.GetDirectories(remoteprocRoot, "remoteproc*"))
+                {
+                    string firmwarePath = Path.Combine(entry, "firmware");
+                    if (!File.Exists(firmwarePath))
+                    {
+                        continue;
+                    }
+
+                    string firmware = File.ReadAllText(firmwarePath).Trim();
+                    if (firmware.Contains("adsp", StringComparison.OrdinalIgnoreCase)
+                        || firmware.Contains("cdsp", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -573,10 +623,20 @@ public static class SetupCommand
                 Note: null));
         }
 
-        AddTrtRtxWsl2IfOptedIn(list, hardware, trtRtxWsl2);
+        // Qualcomm Hexagon NPU detected: QNN is the aarch64 plugin EP, and the fastrpc
+        // driver layer being visible means the HTP backend can engage the DSP.
+        if (OperatingSystem.IsLinux()
+            && string.Equals(hardware.Cpu.Architecture, "arm64", StringComparison.OrdinalIgnoreCase)
+            && hardware.HasHexagonNpu)
+        {
+            list.Add(new ProviderRecommendation(
+                Spec: KnownPlugins.Qnn,
+                ShortName: "qnn",
+                Reason: "Qualcomm Hexagon NPU detected (fastrpc/remoteproc DSP firmware)",
+                Note: null));
+        }
 
-        // ARM64: cannot recommend prebuilt plugins, but still allow processing of existing ones via --all
-        // Note: ARM64 users can still run 'linml setup --all' to force install all plugins
+        AddTrtRtxWsl2IfOptedIn(list, hardware, trtRtxWsl2);
 
         return list;
     }
@@ -824,6 +884,11 @@ public static class SetupCommand
             Console.WriteLine("  ROCm: AMD KFD driver and user-space runtime detected");
         }
 
+        if (hardware.HasHexagonNpu)
+        {
+            Console.WriteLine("  NPU: Qualcomm Hexagon detected (fastrpc/remoteproc DSP firmware)");
+        }
+
         if (hardware.IsWsl2)
         {
             Console.WriteLine("  Environment: WSL2 (Windows Subsystem for Linux; built-in CUDA EP active)");
@@ -915,7 +980,8 @@ public static class SetupCommand
         CpuInfo Cpu,
         IReadOnlyList<DeviceIdentity> Devices,
         bool HasAmdRocm,
-        bool IsWsl2);
+        bool IsWsl2,
+        bool HasHexagonNpu = false);
 
     public sealed record CpuInfo(
         string Architecture,
