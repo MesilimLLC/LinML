@@ -35,6 +35,7 @@ LinML also provides `LinML.Catalog`, the Linux counterpart to WinML's `Execution
   - [Model Inference (`linml run`)](#model-inference-linml-run)
   - [Model Preparation (`linml prepare`)](#model-preparation-linml-prepare)
   - [Model Compilation (`linml compile`)](#model-compilation-linml-compile)
+  - [Compile Cache (`linml cache`)](#compile-cache-linml-cache)
   - [Provider Execution Verification (`linml probe`)](#provider-execution-verification-linml-probe)
   - [Benchmarking Suite (`linml bench`)](#benchmarking-suite-linml-bench)
   - [Persistent Session Serving (`linml serve`)](#persistent-session-serving-linml-serve)
@@ -692,6 +693,79 @@ linml compile --model model.onnx [options]
 - `--json`: Output results as JSON.
 
 Compilation support is provider-dependent: TensorRT-RTX compiles; CPU and CUDA do not implement the compile API and report as non-compiling EPs. Matrix mode isolates per-provider faults, so a missing plugin or absent hardware for one provider does not affect the others.
+
+---
+
+### Provider Execution Verification (`linml probe`)
+
+Verifies each provider end to end on two legs, both run in sacrificial child processes so a native crash cannot take the probe down with it:
+
+1. **Inference leg**: executes a fixture model through `linml run` and compares the emitted output values against the fixture's expected outputs.
+2. **Compile leg**: runs `linml compile` for the same provider and reports the AOT verdict (`pass`, `unsupported`, `fail`, `skip`). The artifact lands in the default ep-context cache, so probing also warms the cache for later `linml run` calls.
+
+```bash
+linml probe [--provider <name>] [--json] [--no-cache]
+```
+
+Verdicts are cached per fingerprint of (provider, OS/arch, ORT version, EP build identity, driver version) in `~/.cache/linml/probe-cache.json`; re-vendoring a plugin or updating the driver invalidates cached verdicts automatically. Pass `--no-cache` to force a re-probe after environment changes. A provider ruled not applicable on the host (for example `qnn` on x64, or `migraphx` without ROCm) reports `skip` on both legs instead of failing. Probe exits non-zero when any applicable provider fails either leg, which makes it suitable as a hardware verification gate in CI on target devices; see `docs/compatibility.md` for the verification protocol and the current compile evidence matrix.
+
+---
+
+### Model Preparation (`linml prepare`)
+
+Prepares a model for compile or inference: ORT graph optimization in-process, plus optional dynamic weight quantization for the providers (NPU-class plugin EPs especially) that compile meaningfully only on quantized models:
+
+```bash
+linml prepare --model model.onnx --output model.prepared.onnx [options]
+```
+
+#### Options:
+- `--optimize <level>`: ORT graph optimization (`basic`, `extended`, or `all`). `all` may embed hardware-specific transforms, so prefer `extended` for portable artifacts.
+- `--quantize <mode>`: `dynamic` quantizes weights to int8 with no calibration data, via a vendored `onnxruntime`/`onnx` Python install under `~/.local/linml-deps/py-deps` (requires `python3` and either `pip3` with `--python` support or `python3 -m pip`; first use downloads the pinned wheels).
+- `--json`: Output results as JSON.
+
+Steps run in order (optimize, then quantize) and the output is written atomically: a failed step leaves no partial file. `linml prepare` pairs with `linml compile` for the full AOT path: `linml prepare --optimize extended --quantize dynamic` then `linml compile --provider qnn`.
+
+---
+
+### Model Compilation (`linml compile`)
+
+Ahead-of-time compiles an ONNX model for a provider through the ONNX Runtime compile API, producing a self-contained artifact in the EP-context cache (`~/.cache/linml/ep-context/`). Once compiled, `linml run`/`bench`/`serve` automatically prefer the artifact for the exact (provider, plugin build, ORT version, model digest, provider options) key and skip the ahead-of-time (AOT) compile step at session creation. TensorRT-RTX still compiles its engine just in time when loading the artifact; setting `nv_runtime_cache_path` can reduce that cost on subsequent loads. A stale or incompatible artifact falls back to the original model.
+
+```bash
+linml compile --model model.onnx [options]
+```
+
+#### Options:
+- `--provider <name>`: Target provider (`cpu`, `cuda`, `trt`, `trt-rtx`, `openvino`, `qnn`, `migraphx`). When omitted, compiles for every known provider in turn (matrix mode), which doubles as a provider-compatibility check: a compile failure is the strongest compatibility signal available without executing the model. `--output` requires `--provider`.
+- `--output <path>`: Compiled artifact path (default: the cache-keyed location under `~/.cache/linml/ep-context/`).
+- `--ep-option key=value` or `--ep-option provider:key=value`: Provider-specific options (repeatable). Options join the artifact key, so artifacts compiled with different options do not collide.
+- `--ep-library name=path`: Register a dynamic plugin EP shared library (repeatable).
+- `--allow-partial`: Accept a partially compiled artifact — subgraphs the provider cannot compile stay on CPU fallback inside the artifact. A provider that compiles zero nodes still reports `unsupported` (the artifact is a passthrough copy).
+- `--json`: Output results as JSON.
+
+Compilation support is provider-dependent: TensorRT-RTX compiles; CPU and CUDA do not implement the compile API and report as non-compiling EPs. Matrix mode isolates per-provider faults, so a missing plugin or absent hardware for one provider does not affect the others.
+
+---
+
+### Compile Cache (`linml cache`)
+
+Inspect and manage everything under `~/.cache/linml/ep-context/` (rooted at `$XDG_CACHE_HOME/linml/ep-context` when `XDG_CACHE_HOME` is set): AOT-compiled artifacts written by `linml compile` (and warmed as a side effect of `linml probe`), the JSON sidecar each artifact ships with (recording the model path, digest, provider, ORT version and raw provider options — everything the content-addressed file name deliberately does not carry), and ORT `ep.context` blobs written at session time.
+
+```bash
+linml cache list                          # table of artifacts with sizes, ages, and provenance
+linml cache list --json                   # machine-readable
+linml cache list --provider trt-rtx       # filter by provider (alias or raw EP name)
+linml cache prune --older-than 30         # delete artifacts older than 30 days
+linml cache prune --provider qnn --dry-run
+linml cache clear --provider cuda --yes   # delete everything for one provider
+linml cache clear --yes                   # nuke the whole cache
+```
+
+- Deleting is always safe: session creation falls back to the original model when a cached artifact is missing, and ORT rewrites `ep.context` blobs on demand. Probe and compile runs repopulate the cache.
+- Both destructive commands print what matched and require `--yes` (or interactive confirmation on a TTY). In `--json` mode, `--yes` or `--dry-run` is required. `prune` refuses to run with no filter at all; use `clear` for that.
+- `--cache-root <dir>` overrides the cache root (useful for testing).
+- Artifacts compiled before the sidecar existed, and ORT `ep.context` blobs, list with path-derived metadata only (provider, ORT version, digest, size, age) — model path and options are only available via sidecars.
 
 ---
 

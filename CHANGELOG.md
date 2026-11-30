@@ -15,6 +15,9 @@ All notable changes to LinML are documented here. This project follows [Semantic
 
 ## [Unreleased]
 
+### Added
+- **`linml cache` command.** `linml cache list` shows every artifact in the `ep-context` cache (compiled models, probe-warmed artifacts, ORT `ep.context` blobs) with provider, ORT version, digest, size, age and totals; `linml cache prune --older-than/--provider` and `linml cache clear [--provider]` delete them with `--dry-run` preview, confirmation prompt (or `--yes`), and safe empty-directory cleanup. Compiled artifacts now ship with a JSON sidecar recording model path, digest, provider, ORT version and raw provider options, so `list` can attribute each artifact to the model and options that produced it; Artifacts compiled with an explicit `--output` and artifacts whose sidecar write failed simply have no sidecar and list with path-derived metadata only; deletion is always safe because sessions fall back to the original model. Plugin-build-keyed directories (`-build{digest}`) are parsed and shown.
+
 ### Changed
 - **ONNX Runtime 1.32.** All pins move from 1.31.0 to 1.32.0 with no managed-API breaks. Migration execution-verified on x64: cpu, cuda, and trt-rtx probes all produce bitwise-correct fixture output under the new runtime, confirming plugin-EP forward ABI compatibility for the vendored TensorRT-RTX 0.5.0 build. This unlocks the explicit compile-for-EP surface (`OrtCompileModel`, `ModelCompilationOptions`) for the compile-cache pillar and re-opens the `onnxruntime-ep-openvino` 1.7.0 evaluation, which needed the EpContextConfig family absent from 1.31.
 
