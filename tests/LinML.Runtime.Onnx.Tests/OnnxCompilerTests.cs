@@ -1,5 +1,6 @@
 using LinML.Contracts;
 using LinML.Runtime.Onnx;
+using System.Text;
 using Xunit;
 
 namespace LinML.Runtime.Onnx.Tests;
@@ -72,5 +73,71 @@ public class OnnxCompilerTests
         {
             if (File.Exists(output)) File.Delete(output);
         }
+    }
+
+    [Fact]
+    public void ContainsEpContextOperator_IgnoresUnrelatedModelText()
+    {
+        using var model = new MemoryStream(CreateModel("Identity"));
+
+        Assert.False(OnnxCompiler.ContainsEpContextOperator(model));
+    }
+
+    [Fact]
+    public void ContainsEpContextOperator_RecognizesNodeOperatorType()
+    {
+        using var model = new MemoryStream(CreateModel("EPContext"));
+
+        Assert.True(OnnxCompiler.ContainsEpContextOperator(model));
+    }
+
+    private static byte[] CreateModel(string operatorType)
+    {
+        byte[] node = Concat(
+            StringField(1, "EPContext"), // tensor input name
+            StringField(3, "EPContext"), // node name
+            StringField(4, operatorType),
+            StringField(6, "EPContext")); // node doc string
+        byte[] graph = Concat(LengthDelimitedField(1, node));
+        byte[] metadataEntry = Concat(
+            StringField(1, "EPContext"),
+            StringField(2, "EPContext"));
+
+        return Concat(
+            StringField(6, "EPContext"), // model doc string
+            LengthDelimitedField(7, graph),
+            LengthDelimitedField(14, metadataEntry));
+    }
+
+    private static byte[] StringField(int fieldNumber, string value) =>
+        LengthDelimitedField(fieldNumber, Encoding.UTF8.GetBytes(value));
+
+    private static byte[] LengthDelimitedField(int fieldNumber, byte[] value)
+    {
+        using var stream = new MemoryStream();
+        WriteVarint(stream, ((ulong)fieldNumber << 3) | 2);
+        WriteVarint(stream, (ulong)value.Length);
+        stream.Write(value);
+        return stream.ToArray();
+    }
+
+    private static byte[] Concat(params byte[][] fields)
+    {
+        using var stream = new MemoryStream();
+        foreach (byte[] field in fields)
+        {
+            stream.Write(field);
+        }
+        return stream.ToArray();
+    }
+
+    private static void WriteVarint(Stream stream, ulong value)
+    {
+        while (value >= 0x80)
+        {
+            stream.WriteByte((byte)((value & 0x7F) | 0x80));
+            value >>= 7;
+        }
+        stream.WriteByte((byte)value);
     }
 }
