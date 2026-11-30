@@ -289,7 +289,7 @@ jobs:
       - name: Build native library (linux-x64)
         run: |
           dotnet restore src/LinML.Native/LinML.Native.csproj -r linux-x64 --locked-mode
-          dotnet publish src/LinML.Native/LinML.Native.csproj -c Release -r linux-x64 --no-restore -o artifacts/native/linux-x64
+          dotnet publish src/LinML.Native/LinML.Native.csproj -c Release -r linux-x64 --no-restore -p:Version=${{ needs.build-and-test.outputs.version }} -o artifacts/native/linux-x64
 
       - name: Setup Python
         uses: actions/setup-python@v5
