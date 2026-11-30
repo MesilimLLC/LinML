@@ -134,7 +134,9 @@ jobs:
           go test -v .
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        # Pin the toolchain action to a commit SHA (CWE-494); dtolnay/rust-toolchain
+        # tracks toolchain names as branches, so this must be a full SHA.
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Rust binding tests
         working-directory: bindings/rust

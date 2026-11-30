@@ -12,6 +12,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"unsafe"
 )
 
@@ -97,8 +99,12 @@ type Result struct {
 }
 
 // Session is an in-process inference session. Create with NewSession, free
-// with Close. Not safe for concurrent use; use one Session per goroutine.
+// with Close. Run may be called from multiple goroutines; Close waits for
+// in-flight calls to finish and prevents new ones. The underlying ONNX
+// Runtime session is shared, so throughput is limited by the runtime's own
+// thread pool — use one Session per goroutine for maximum parallelism.
 type Session struct {
+	mu     sync.RWMutex
 	handle unsafe.Pointer
 }
 
@@ -120,6 +126,18 @@ func NewSession(modelPath string, opts ...Option) (*Session, error) {
 	var o Options
 	for _, opt := range opts {
 		opt(&o)
+	}
+
+	if strings.IndexByte(modelPath, 0) >= 0 {
+		return nil, errors.New("linml: model path contains a NUL byte")
+	}
+	if strings.IndexByte(o.Provider, 0) >= 0 {
+		return nil, errors.New("linml: provider name contains a NUL byte")
+	}
+	for k, v := range o.EPOptions {
+		if strings.IndexByte(k, 0) >= 0 || strings.IndexByte(v, 0) >= 0 {
+			return nil, fmt.Errorf("linml: EP option %q contains a NUL byte", k)
+		}
 	}
 
 	path := C.CString(modelPath)
@@ -155,6 +173,8 @@ func NewSession(modelPath string, opts ...Option) (*Session, error) {
 
 // Provider returns the EP selected for this session (e.g. "CPUExecutionProvider").
 func (s *Session) Provider() (string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if s.handle == nil {
 		return "", ErrSessionClosed
 	}
@@ -169,6 +189,11 @@ func (s *Session) Provider() (string, error) {
 // RunJSON executes inference, passing the raw `linml run --inputs` JSON
 // document through and returning the raw result JSON.
 func (s *Session) RunJSON(inputsJSON string) ([]byte, error) {
+	if strings.IndexByte(inputsJSON, 0) >= 0 {
+		return nil, errors.New("linml: inputs JSON contains a NUL byte")
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if s.handle == nil {
 		return nil, ErrSessionClosed
 	}
@@ -209,6 +234,8 @@ func (s *Session) Run(tensors []Tensor) (*Result, error) {
 
 // Close releases the session. Safe to call more than once.
 func (s *Session) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.handle != nil {
 		C.linml_session_free(s.handle)
 		s.handle = nil

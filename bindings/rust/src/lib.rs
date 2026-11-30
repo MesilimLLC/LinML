@@ -9,7 +9,7 @@
 use std::ffi::{CStr, CString};
 use std::fmt;
 use std::os::raw::c_char;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::ptr::NonNull;
 
 use serde::{Deserialize, Serialize};
@@ -45,8 +45,6 @@ pub enum Error {
     Json(serde_json::Error),
     /// A string argument contained an interior NUL byte.
     Nul(std::ffi::NulError),
-    /// The session handle was used after being freed.
-    Closed,
 }
 
 impl fmt::Display for Error {
@@ -55,7 +53,6 @@ impl fmt::Display for Error {
             Error::Native(msg) => write!(f, "{msg}"),
             Error::Json(err) => write!(f, "JSON error: {err}"),
             Error::Nul(err) => write!(f, "string contains NUL: {err}"),
-            Error::Closed => write!(f, "session is closed"),
         }
     }
 }

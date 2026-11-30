@@ -1,9 +1,23 @@
 //! Integration tests against the real liblinml. Skip silently when the library
 //! is not present (e.g. building on a host without it) — CI always provides it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use linml::{Session, SessionOptions, Tensor};
+
+/// liblinml is linked at build time; when it is absent the test binary
+/// cannot start at all, so guarding the test body is a belt-and-braces
+/// check for partially-provisioned environments (e.g. deleted after build).
+fn native_available() -> bool {
+    let dir = std::env::var("LINML_NATIVE_LIB_DIR").unwrap_or_else(|_| {
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../artifacts/native/linux-x64"
+        )
+        .to_string()
+    });
+    Path::new(&dir).join("liblinml.so").exists()
+}
 
 fn model_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/model.onnx")
@@ -11,13 +25,17 @@ fn model_path() -> PathBuf {
 
 #[test]
 fn version_is_reported() {
+    if !native_available() {
+        eprintln!("skipping: liblinml.so not found");
+        return;
+    }
     assert!(linml::version().starts_with("linml/"));
 }
 
 #[test]
 fn cpu_inference_matches_fixture() {
-    if !model_path().exists() {
-        eprintln!("skipping: fixture not found");
+    if !model_path().exists() || !native_available() {
+        eprintln!("skipping: fixture or liblinml not available");
         return;
     }
     let session = Session::new(
@@ -44,7 +62,7 @@ fn cpu_inference_matches_fixture() {
 
 #[test]
 fn invalid_provider_fails() {
-    if !model_path().exists() {
+    if !model_path().exists() || !native_available() {
         return;
     }
     let err = Session::new(
