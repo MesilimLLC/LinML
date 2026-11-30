@@ -45,6 +45,7 @@ public static class Program
         rootCommand.Subcommands.Add(RunCommand.Create(provider, jsonOption));
         rootCommand.Subcommands.Add(InspectCommand.Create(provider, jsonOption));
         rootCommand.Subcommands.Add(BenchCommand.Create(provider, jsonOption));
+        rootCommand.Subcommands.Add(CompileCommand.Create(provider, jsonOption));
         rootCommand.Subcommands.Add(ServeCommand.Create(provider));
 
         // Version is built-in via RootCommand (--version)
