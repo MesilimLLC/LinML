@@ -102,6 +102,9 @@ public static class OnnxCompiler
         }
     }
 
+    internal static bool IsKnownNonCompilingProvider(ProviderId provider) =>
+        provider.Value is "CPUExecutionProvider" or "CUDAExecutionProvider" or "TensorrtExecutionProvider";
+
     /// <summary>Checks parsed node operator types for <c>EPContext</c>.</summary>
     internal static bool ContainsEpContextOperator(Stream modelStream)
     {
