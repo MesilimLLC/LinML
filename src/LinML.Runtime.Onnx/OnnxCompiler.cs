@@ -69,11 +69,22 @@ public static class OnnxCompiler
             }
 
             compileOptions.CompileModel();
+            // With partial compile allowed, ORT does not throw when an EP compiles
+            // zero nodes; it writes a passthrough artifact instead. Such an artifact
+            // contains no EPContext ops. Inspect node op_type fields to keep unrelated
+            // model text from changing the provider capability verdict.
+            bool unsupported = false;
+            if (!errorIfNoNodesCompiled)
+            {
+                using var compiledModel = File.OpenRead(tempPath);
+                unsupported = !ContainsEpContextOperator(compiledModel);
+            }
+
             File.Move(tempPath, outputPath, overwrite: true);
             CudaStickyError.Clear();
 
             long bytes = File.Exists(outputPath) ? new FileInfo(outputPath).Length : 0;
-            return new CompileOutcome(true, null, System.Diagnostics.Stopwatch.GetElapsedTime(start), bytes);
+            return new CompileOutcome(true, null, System.Diagnostics.Stopwatch.GetElapsedTime(start), bytes, unsupported);
         }
         catch (Exception ex)
         {
@@ -93,6 +104,13 @@ public static class OnnxCompiler
 
     internal static bool IsKnownNonCompilingProvider(ProviderId provider) =>
         provider.Value is "CPUExecutionProvider" or "CUDAExecutionProvider" or "TensorrtExecutionProvider";
+
+    /// <summary>Checks parsed node operator types for <c>EPContext</c>.</summary>
+    internal static bool ContainsEpContextOperator(Stream modelStream)
+    {
+        var model = OnnxProtobufReader.Parse(modelStream);
+        return model.Operators.Contains("EPContext", StringComparer.Ordinal);
+    }
 
     private static void TryDelete(string path)
     {

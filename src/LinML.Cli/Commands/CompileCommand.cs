@@ -27,12 +27,14 @@ public static class CompileCommand
         var outputOption = new Option<string?>("--output") { Description = "Compiled artifact path (default: cache-keyed location)" };
         var epOptionOption = new Option<string[]>("--ep-option") { Description = "Provider option: key=value or provider:key=value (repeatable)" };
         var epLibraryOption = new Option<string[]>("--ep-library") { Description = "Plugin EP library as name=path (repeatable)" };
+        var allowPartialOption = new Option<bool>("--allow-partial") { Description = "Allow a partially compiled artifact: subgraphs the provider cannot compile stay on CPU fallback inside the artifact" };
 
         command.Options.Add(modelOption);
         command.Options.Add(providerOption);
         command.Options.Add(outputOption);
         command.Options.Add(epOptionOption);
         command.Options.Add(epLibraryOption);
+        command.Options.Add(allowPartialOption);
 
         command.SetAction(parseResult => Execute(
             parseResult.GetValue(modelOption)!,
@@ -40,6 +42,7 @@ public static class CompileCommand
             parseResult.GetValue(outputOption),
             parseResult.GetValue(epOptionOption) ?? [],
             parseResult.GetValue(epLibraryOption) ?? [],
+            parseResult.GetValue(allowPartialOption),
             parseResult.GetValue(jsonOption)));
 
         return command;
@@ -51,6 +54,7 @@ public static class CompileCommand
         string? output,
         string[] epOptionArgs,
         string[] epLibraryArgs,
+        bool allowPartial,
         bool json)
     {
         if (!File.Exists(model))
@@ -93,7 +97,7 @@ public static class CompileCommand
             var rows = new List<MatrixRow>();
             foreach (var target in targets)
             {
-                rows.Add(CompileTarget(model, target, output, ortVersion, epOptions, epLibraryArgs, matrix: providerName is null));
+                rows.Add(CompileTarget(model, target, output, ortVersion, epOptions, epLibraryArgs, allowPartial, matrix: providerName is null));
             }
 
             WriteRows(rows, json);
@@ -149,6 +153,7 @@ public static class CompileCommand
         string ortVersion,
         IReadOnlyDictionary<string, string> epOptions,
         string[] epLibraryArgs,
+        bool allowPartial,
         bool matrix)
     {
         string? artifact = output;
@@ -186,7 +191,8 @@ public static class CompileCommand
                         EpContextCache.PluginBuildDigest(target.Value, epLibraries));
                 }
                 outcome = OnnxCompiler.CompileForProvider(
-                    snapshot, target, artifact, scopedOptions, epLibraries);
+                    snapshot, target, artifact, scopedOptions, epLibraries,
+                    errorIfNoNodesCompiled: !allowPartial);
             }
             finally
             {
@@ -199,7 +205,9 @@ public static class CompileCommand
         }
 
         string detail = outcome.Success
-            ? $"compiled in {outcome.Duration.TotalMilliseconds:F0}ms, {outcome.ArtifactBytes} bytes -> {artifact}"
+            ? outcome.Unsupported
+                ? $"no nodes compiled; passthrough artifact -> {artifact}"
+                : $"compiled in {outcome.Duration.TotalMilliseconds:F0}ms, {outcome.ArtifactBytes} bytes -> {artifact}"
             : outcome.Unsupported
                 ? "EP does not support AOT compilation"
                 : outcome.ErrorMessage ?? "compile failed";
@@ -225,7 +233,7 @@ public static class CompileCommand
 
         foreach (var r in rows)
         {
-            string status = r.Success ? "compiled" : r.Unsupported ? "unsupported" : "failed";
+            string status = r.Unsupported ? "unsupported" : r.Success ? "compiled" : "failed";
             Console.WriteLine($"{r.Provider,-12} {status,-11} {r.Detail}");
         }
     }

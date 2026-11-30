@@ -666,6 +666,7 @@ linml compile --model model.onnx [options]
 - `--output <path>`: Compiled artifact path (default: the cache-keyed location under `~/.cache/linml/ep-context/`).
 - `--ep-option key=value` or `--ep-option provider:key=value`: Provider-specific options (repeatable). Options join the artifact key, so artifacts compiled with different options do not collide.
 - `--ep-library name=path`: Register a dynamic plugin EP shared library (repeatable).
+- `--allow-partial`: Accept a partially compiled artifact — subgraphs the provider cannot compile stay on CPU fallback inside the artifact. A provider that compiles zero nodes still reports `unsupported` (the artifact is a passthrough copy).
 - `--json`: Output results as JSON.
 
 Compilation support is provider-dependent: TensorRT-RTX compiles; CPU and CUDA do not implement the compile API and report as non-compiling EPs. Matrix mode isolates per-provider faults, so a missing plugin or absent hardware for one provider does not affect the others.
