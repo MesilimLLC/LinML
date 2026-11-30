@@ -799,7 +799,7 @@ linml serve --model model.onnx --provider cuda --warmup-inputs warmup.json
 
 ## Python Client Library (`linml`)
 
-The `linml` Python package brings LinML's hardware abstraction, daemon serving, and diagnostic inspection to Python ML pipelines and Jupyter notebooks.
+The `linml` Python package brings LinML's hardware abstraction, in-process inference, daemon serving, and diagnostic inspection to Python ML pipelines and Jupyter notebooks.
 
 ### Installation
 
@@ -807,16 +807,21 @@ The `linml` Python package brings LinML's hardware abstraction, daemon serving, 
 pip install linml
 ```
 
+The `manylinux_2_34_x86_64` wheel bundles `liblinml.so` (plus the ONNX Runtime CPU provider). Other platforms get a pure-Python package that transparently uses the `linml serve` daemon backend instead.
+
 ### 1. In-Memory Inference Session
 
-`linml.InferenceSession` manages an underlying `linml serve` process with an in-memory session, delivering ~1 ms inference latency with automatic resource cleanup:
+`linml.InferenceSession` runs inference **in-process** through `liblinml.so` — the same provider-selection and fallback pipeline as `linml run` — with the daemon backend as fallback. The backend is chosen automatically and can be forced:
 
 ```python
 import numpy as np
 import linml
 
-# Execute with GPU acceleration and automatic CPU fallback
-with linml.InferenceSession("model.onnx", provider="cuda") as session:
+# Execute with GPU acceleration and automatic CPU fallback.
+# backend="auto" (default): in-process via liblinml when available, else an embedded
+# `linml serve` daemon. backend="native" requires liblinml (error if missing);
+# backend="daemon" always uses the embedded server.
+with linml.InferenceSession("model.onnx", provider="cuda", backend="auto") as session:
     x = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], dtype=np.float32)
     
     # Keyword arguments or dictionary
@@ -833,7 +838,7 @@ with linml.InferenceSession("model.onnx", provider="cuda") as session:
 
 ### 2. HTTP REST Daemon Client (`linml.InferenceClient`)
 
-Connect directly to any remote or containerized `linml serve --port <port>` microservice:
+`InferenceSession(backend="daemon")` is this client plus an embedded `linml serve` child process; both expose the same `predict()` surface as the native backend. To target an external daemon directly:
 
 ```python
 import linml
@@ -866,6 +871,25 @@ for inp in report.inputs:
 for warning in report.compatibility_warnings:
     print(f"Warning [{warning.provider}]: {warning.message}")
 ```
+
+### 4. Native library (`liblinml`)
+
+For non-Python embedders, the same pipeline is exposed as a small C ABI (`bindings/native/linml.h`): create a session, run it, destroy it. Everything is JSON in / JSON out, so Go, Rust, or any FFI can drive it.
+
+```c
+#include "linml.h"
+
+void *sess = linml_session_create("model.onnx", "cpu", NULL, /*require_provider*/ 0);
+if (!sess) { fprintf(stderr, "%s\n", linml_last_error()); return 1; }
+
+char *out = linml_session_run(sess,
+    "{\"tensors\":[{\"name\":\"x\",\"type\":\"float32\",\"shape\":[3,2],\"data\":[1,2,3,4,5,6]}]}");
+/* out holds the same JSON shape as `linml run --json` */
+linml_string_free(out);
+linml_session_free(sess);
+```
+
+Prebuilt `liblinml.so` ships inside the manylinux wheel (under `linml/_native/`) and as a `linml-native-<version>-linux-x64.tar.gz` asset on GitHub releases. The library finds `libonnxruntime.so` relative to itself (`$ORIGIN`); GPU execution providers work as with the CLI once the matching provider libraries are installed. Thin Go and Rust wrappers on top of this ABI are planned next.
 
 ---
 

@@ -1,0 +1,2 @@
+# The native library is staged into linml/_native at release time; keep it out of the sdist.
+prune linml/_native

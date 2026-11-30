@@ -7,7 +7,7 @@ Python client library and CLI wrapper for **LinML** (Linux ML), the Linux counte
 
 ## Features
 
-- **Direct In-Memory Inference Sessions**: `linml.InferenceSession("model.onnx")` executes ONNX models with hardware-abstracted execution providers (`cpu`, `cuda`, `tensorrt`, `trt-rtx`, `openvino`, `migraphx`).
+- **In-Process Inference Sessions**: `linml.InferenceSession("model.onnx")` runs ONNX models through `liblinml.so` (bundled in the manylinux wheel) — the same provider-selection and fallback pipeline as `linml run`, no daemon required. Automatically falls back to an embedded `linml serve` daemon when the native library is unavailable (`backend="native"` to require it, `backend="daemon"` to force the daemon).
 - **HTTP REST Microservice Client**: `linml.InferenceClient("http://localhost:8080")` interacts with high-performance `linml serve` daemons at ~1 ms latency.
 - **NumPy Integration**: Pass numpy arrays directly as dictionary kwargs or lists; outputs convert seamlessly back to NumPy `ndarray`.
 - **Model Graph & EP Diagnostics**: `linml.inspect("model.onnx")` inspects model graph topology, dynamic shapes, and execution provider compatibility warnings.
@@ -27,7 +27,7 @@ pip install linml
 import numpy as np
 import linml
 
-# Launch an in-process or daemon-managed session
+# In-process via liblinml when available, embedded daemon otherwise
 with linml.InferenceSession("model.onnx", provider="cuda") as session:
     x = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], dtype=np.float32)
     result = session.predict(x=x)
