@@ -19,14 +19,12 @@ public sealed class OnnxCompilerTests
         bool expected)
     {
         Assert.Equal(expected, OnnxCompiler.IsKnownNonCompilingProvider(new ProviderId(provider)));
-/// <summary>
-/// Pins the <see cref="OnnxCompiler"/> zero-node compile contract against the CPU EP,
-/// which has no compile API: strict mode must fail with the unsupported verdict and
-/// leave no artifact; partial mode must produce a passthrough artifact that still
-/// reports unsupported (no EPContext nodes), never a false compile success.
-/// </summary>
-public class OnnxCompilerTests
-{
+    }
+
+    // Pins the zero-node compile contract against the CPU EP,
+    // which has no compile API: strict mode must fail with the unsupported verdict and
+    // leave no artifact; partial mode must produce a passthrough artifact that still
+    // reports unsupported (no EPContext nodes), never a false compile success.
     private static string FixtureModel()
     {
         string model = Path.Combine(AppContext.BaseDirectory, "fixtures", "model.onnx");
