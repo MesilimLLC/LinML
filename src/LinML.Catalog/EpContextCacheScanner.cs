@@ -240,11 +240,12 @@ public static class EpContextCacheScanner
                 {
                     if (File.Exists(path))
                     {
+                        long fileSize = path == full ? new FileInfo(path).Length : 0;
+                        File.Delete(path);
                         if (path == full)
                         {
-                            freed += new FileInfo(path).Length;
+                            freed += fileSize;
                         }
-                        File.Delete(path);
                         deleted++;
                         var dir = Path.GetDirectoryName(path);
                         if (dir is not null) touchedDirs.Add(dir);
