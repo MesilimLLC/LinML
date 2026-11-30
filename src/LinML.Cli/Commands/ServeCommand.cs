@@ -93,7 +93,7 @@ public static class ServeCommand
                         : ProviderArgs.ResolveEpLibraries(epLibraryArgs, preferredProvider);
                     epLibraries = ProviderArgs.RegisterEpLibraries(
                         resolved,
-                        epLibraryArgs, requiredProvider: preferredProvider);
+                        epLibraryArgs, requiredProvider: preferredProvider, warnings: Console.Error);
                 }
                 catch (Exception ex)
                 {
