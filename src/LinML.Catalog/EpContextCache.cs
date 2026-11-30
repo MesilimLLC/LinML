@@ -17,8 +17,8 @@ namespace LinML.Catalog;
 /// pre-compiled form and session creation skips the compile step. This is the
 /// implicit-cache half of the compile-cache pillar. The explicit half is
 /// ahead-of-time compilation through the ORT 1.32 compile API: artifacts
-/// produced by `linml compile` are keyed by the same (EP, ORT version, model
-/// digest, plus provider options) via CompiledModelPath and are preferred over
+/// produced by `linml compile` are keyed by (EP, plugin build, ORT version,
+/// model digest, and provider options) via CompiledModelPath and are preferred over
 /// the original model at session creation when present.
 ///
 /// EP support varies: QNN and several plugin EPs honor ep.context; OpenVINO
@@ -59,8 +59,8 @@ public static class EpContextCache
 
     /// <summary>
     /// Derives the deterministic path for an explicitly AOT-compiled model artifact
-    /// (embed-mode .onnx produced by the ORT compile API), keyed exactly like the
-    /// implicit context cache so the two mechanisms share invalidation semantics.
+    /// (embed-mode .onnx produced by the ORT compile API), keyed by the model, EP,
+    /// ORT version, provider options, and registered plugin build when available.
     /// </summary>
     public static string CompiledModelPath(string cacheRoot, string epKey, string ortVersion, ReadOnlySpan<byte> modelBytes) =>
         CompiledModelPath(cacheRoot, epKey, ortVersion, Convert.ToHexString(SHA256.HashData(modelBytes)).ToLowerInvariant(), options: null);
@@ -69,14 +69,28 @@ public static class EpContextCache
     /// Compiled-artifact path keyed by a precomputed <see cref="ModelDigest"/> and the
     /// provider options the artifact was compiled with. Options are part of the key
     /// because settings baked into the compiled graph or EP context cannot be changed
-    /// by re-applying options at session creation.
+    /// by re-applying options at session creation. A registered plugin library's
+    /// digest is also included so a replacement build cannot select an old artifact.
     /// </summary>
     public static string CompiledModelPath(
         string cacheRoot,
         string epKey,
         string ortVersion,
         string modelDigest,
-        IReadOnlyDictionary<string, string>? options)
+        IReadOnlyDictionary<string, string>? options) =>
+        CompiledModelPath(cacheRoot, epKey, ortVersion, modelDigest, options, PluginBuildDigest(epKey));
+
+    /// <summary>
+    /// Compiled-artifact path including a digest of the registered plugin build so a
+    /// library replaced at the same path cannot reuse an artifact from its old build.
+    /// </summary>
+    internal static string CompiledModelPath(
+        string cacheRoot,
+        string epKey,
+        string ortVersion,
+        string modelDigest,
+        IReadOnlyDictionary<string, string>? options,
+        string? pluginBuildDigest)
     {
         ArgumentException.ThrowIfNullOrEmpty(cacheRoot);
         ArgumentException.ThrowIfNullOrEmpty(epKey);
@@ -84,9 +98,59 @@ public static class EpContextCache
         return Path.Combine(
             cacheRoot,
             "ep-context",
-            EpDirectoryName(epKey, options),
+            EpDirectoryName(epKey, options, pluginBuildDigest),
             Sanitize(ortVersion),
             modelDigest + ".compiled.onnx");
+    }
+
+    /// <summary>
+    /// Computes a stable identity for the registered plugin library used by an EP.
+    /// The supplied library map and paths already registered in this process are
+    /// both checked, including callers that rely on catalog registration.
+    /// Returns an empty string for providers without a registered plugin library.
+    /// </summary>
+    internal static string PluginBuildDigest(
+        string epKey,
+        IReadOnlyDictionary<string, string>? registeredLibraries = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(epKey);
+
+        var aliases = PluginAliases(epKey);
+        var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var paths = new SortedSet<string>(pathComparer);
+        if (registeredLibraries is not null)
+        {
+            foreach (var (name, path) in registeredLibraries)
+            {
+                if (aliases.Contains(name) && !string.IsNullOrWhiteSpace(path))
+                {
+                    paths.Add(Path.GetFullPath(path));
+                }
+            }
+        }
+
+        foreach (string alias in aliases)
+        {
+            if (PluginLibraryRegistry.RegisteredPath(alias) is { Length: > 0 } path)
+            {
+                paths.Add(Path.GetFullPath(path));
+            }
+        }
+
+        if (paths.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (string path in paths)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(Path.GetFileName(path)));
+            hash.AppendData([0]);
+            using var library = File.OpenRead(path);
+            hash.AppendData(SHA256.HashData(library));
+        }
+        return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
     }
 
     /// <summary>
@@ -281,11 +345,36 @@ public static class EpContextCache
         return path;
     }
 
-    private static string EpDirectoryName(string epKey, IReadOnlyDictionary<string, string>? options)
+    private static HashSet<string> PluginAliases(string epKey)
+    {
+        var spec = KnownPlugins.All.FirstOrDefault(plugin =>
+            string.Equals(plugin.Id.Value, epKey, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(plugin.RegistrationName, epKey, StringComparison.OrdinalIgnoreCase));
+        if (spec is null)
+        {
+            return new HashSet<string>([epKey], StringComparer.OrdinalIgnoreCase);
+        }
+
+        string shortName = spec.Id.Value switch
+        {
+            "NvTensorRTRTXExecutionProvider" => "trt-rtx",
+            "OpenVINOExecutionProvider" => "openvino",
+            "MIGraphXExecutionProvider" => "migraphx",
+            "QNNExecutionProvider" => "qnn",
+            _ => spec.Id.Value
+        };
+        return new HashSet<string>([spec.Id.Value, spec.RegistrationName, shortName], StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static string EpDirectoryName(
+        string epKey,
+        IReadOnlyDictionary<string, string>? options,
+        string? pluginBuildDigest = null)
     {
         string ep = Sanitize(epKey);
         string optionsDigest = OptionsDigest(options);
-        return optionsDigest.Length > 0 ? $"{ep}-opt{optionsDigest}" : ep;
+        string pluginSuffix = string.IsNullOrEmpty(pluginBuildDigest) ? string.Empty : $"-build{Sanitize(pluginBuildDigest)}";
+        return optionsDigest.Length > 0 ? $"{ep}-opt{optionsDigest}{pluginSuffix}" : $"{ep}{pluginSuffix}";
     }
 
     private static string Sanitize(string value)

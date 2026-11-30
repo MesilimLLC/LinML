@@ -39,6 +39,34 @@ public class CompiledModelPathTests
     }
 
     [Fact]
+    public void Plugin_build_changes_the_artifact_path()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "linml-plugin-digest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string library = Path.Combine(directory, "libtrt-rtx.so");
+            File.WriteAllBytes(library, [1, 2, 3]);
+            var registered = new Dictionary<string, string> { ["trt-rtx"] = library };
+            string stockBuild = EpContextCache.PluginBuildDigest("NvTensorRTRTXExecutionProvider", registered);
+            string stockPath = EpContextCache.CompiledModelPath(
+                "/root", "NvTensorRTRTXExecutionProvider", "1.32.0", "model", null, stockBuild);
+
+            File.WriteAllBytes(library, [4, 5, 6]);
+            string updatedBuild = EpContextCache.PluginBuildDigest("NvTensorRTRTXExecutionProvider", registered);
+            string updatedPath = EpContextCache.CompiledModelPath(
+                "/root", "NvTensorRTRTXExecutionProvider", "1.32.0", "model", null, updatedBuild);
+
+            Assert.NotEqual(stockBuild, updatedBuild);
+            Assert.NotEqual(stockPath, updatedPath);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Options_digest_is_order_independent()
     {
         var a = new Dictionary<string, string> { ["x"] = "1", ["y"] = "2" };

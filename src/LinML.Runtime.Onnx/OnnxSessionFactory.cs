@@ -36,10 +36,10 @@ public sealed class OnnxSessionFactory : IInferenceSessionFactory
         EpAppender.Append(sessionOptions, provider, options, epLibraries);
 
         // Prefer an explicitly AOT-compiled artifact when one exists for this exact
-        // (provider, ORT version, model digest) key: session creation then skips the
-        // compile step entirely. A stale or incompatible artifact falls back to the
-        // original model rather than failing the session.
-        string? compiledArtifact = TryFindCompiledArtifact(model, provider, options);
+        // (provider, plugin build, ORT version, model digest, provider options) key:
+        // session creation then skips the compile step entirely. A stale or
+        // incompatible artifact falls back to the original model rather than failing.
+        string? compiledArtifact = TryFindCompiledArtifact(model, provider, options, epLibraries);
         InferenceSession session;
         if (compiledArtifact is not null)
         {
@@ -69,7 +69,8 @@ public sealed class OnnxSessionFactory : IInferenceSessionFactory
     private static string? TryFindCompiledArtifact(
         ModelIdentity model,
         ProviderId provider,
-        IReadOnlyDictionary<string, string>? options)
+        IReadOnlyDictionary<string, string>? options,
+        IReadOnlyDictionary<string, string>? epLibraries)
     {
         try
         {
@@ -83,7 +84,8 @@ public sealed class OnnxSessionFactory : IInferenceSessionFactory
                 provider.Value,
                 OnnxRuntimeDiagnostics.GetRuntimeVersion(),
                 LinML.Catalog.EpContextCache.ModelDigest(model.Path),
-                options);
+                options,
+                LinML.Catalog.EpContextCache.PluginBuildDigest(provider.Value, epLibraries));
             return File.Exists(path) ? path : null;
         }
         catch (Exception)

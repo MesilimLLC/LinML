@@ -79,14 +79,20 @@ public static class OnnxCompiler
         {
             TryDelete(tempPath);
             CudaStickyError.Clear();
-            // ORT raises this exact text when no EP claimed any node for compilation,
-            // which for an EP without a compile API (cpu, cuda, built-in trt) is a
-            // permanent capability verdict rather than a transient failure. Tag it so
-            // callers can distinguish "unsupported" from a real compile error.
-            bool unsupported = ex.Message.Contains("Unable to compile any nodes", StringComparison.Ordinal);
-            return new CompileOutcome(false, ex.Message, System.Diagnostics.Stopwatch.GetElapsedTime(start), 0, unsupported);
+            // This text establishes only that no node was compiled. For the built-in
+            // CPU, CUDA, and TensorRT providers that is a capability verdict; for
+            // plugin EPs it may instead mean this model had no nodes they claimed.
+            bool noNodesCompiled = ex.Message.Contains("Unable to compile any nodes", StringComparison.Ordinal);
+            bool unsupported = noNodesCompiled && IsKnownNonCompilingProvider(provider);
+            string errorMessage = noNodesCompiled && !unsupported
+                ? "Unable to compile any nodes: the EP may lack compile support or may not have claimed any nodes from this model."
+                : ex.Message;
+            return new CompileOutcome(false, errorMessage, System.Diagnostics.Stopwatch.GetElapsedTime(start), 0, unsupported);
         }
     }
+
+    internal static bool IsKnownNonCompilingProvider(ProviderId provider) =>
+        provider.Value is "CPUExecutionProvider" or "CUDAExecutionProvider" or "TensorrtExecutionProvider";
 
     private static void TryDelete(string path)
     {

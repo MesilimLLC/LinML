@@ -179,8 +179,12 @@ public static class CompileCommand
                 string snapshot = EpContextCache.CopyModelSnapshot(model, snapshotDirectory.FullName);
                 string modelDigest = EpContextCache.ModelDigest(snapshot);
                 var scopedOptions = ProviderArgs.OptionsForProvider(epOptions, target);
-                artifact ??= EpContextCache.CompiledModelPath(
-                    CacheRoot(), target.Value, ortVersion, modelDigest, scopedOptions);
+                if (artifact is null)
+                {
+                    artifact = EpContextCache.CompiledModelPath(
+                        CacheRoot(), target.Value, ortVersion, modelDigest, scopedOptions,
+                        EpContextCache.PluginBuildDigest(target.Value, epLibraries));
+                }
                 outcome = OnnxCompiler.CompileForProvider(
                     snapshot, target, artifact, scopedOptions, epLibraries);
             }
