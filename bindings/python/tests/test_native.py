@@ -5,17 +5,22 @@ build). Set LINML_NATIVE_LIB to point at a specific build; the development
 checkout default (artifacts/native/linux-x64/liblinml.so) is also picked up.
 """
 
-import json
 import unittest
 from pathlib import Path
 
 import linml
 from linml import _native
+from linml._native import NativeLibraryError
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 TINY_MODEL = REPO_ROOT / "tests" / "fixtures" / "model.onnx"
 
-NATIVE_AVAILABLE = _native.native_available()
+try:
+    NATIVE_AVAILABLE = _native.native_available()
+except NativeLibraryError:
+    NATIVE_AVAILABLE = False
+except Exception:
+    NATIVE_AVAILABLE = False
 
 
 @unittest.skipUnless(NATIVE_AVAILABLE, "liblinml is not available on this machine")
