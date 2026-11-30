@@ -202,6 +202,8 @@ public static class EpContextCacheScanner
         {
             int c = string.CompareOrdinal(a.Provider, b.Provider);
             if (c != 0) return c;
+            c = string.CompareOrdinal(a.OptionsDigest, b.OptionsDigest);
+            if (c != 0) return c;
             c = string.CompareOrdinal(a.OrtVersion, b.OrtVersion);
             if (c != 0) return c;
             return string.CompareOrdinal(a.Digest, b.Digest);
