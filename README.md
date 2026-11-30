@@ -889,7 +889,9 @@ linml_string_free(out);
 linml_session_free(sess);
 ```
 
-Prebuilt `liblinml.so` ships inside the manylinux wheel (under `linml/_native/`) and as a `linml-native-<version>-linux-x64.tar.gz` asset on GitHub releases. The library finds `libonnxruntime.so` relative to itself (`$ORIGIN`); GPU execution providers work as with the CLI once the matching provider libraries are installed. Thin Go and Rust wrappers on top of this ABI are planned next.
+Prebuilt `liblinml.so` ships inside the manylinux wheel (under `linml/_native/`) and as a `linml-native-<version>-linux-x64.tar.gz` asset on GitHub releases. The library finds `libonnxruntime.so` relative to itself (`$ORIGIN`); GPU execution providers work as with the CLI once the matching provider libraries are installed.
+
+Thin bindings for Go ([`bindings/go`](bindings/go/README.md), `github.com/mesalimllc/LinML/bindings/go`) and Rust ([`bindings/rust`](bindings/rust/README.md)) build on the same ABI; both link against `liblinml.so` (point `CGO_LDFLAGS` / `LINML_NATIVE_LIB_DIR` at its location) and ship small, safe APIs (`Session`, `Run`, JSON escape hatches).
 
 ---
 

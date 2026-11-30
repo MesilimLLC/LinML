@@ -59,3 +59,6 @@ build/
 
 # Native library staged into the Python package at release time
 bindings/python/linml/_native/
+
+# Rust
+bindings/rust/target/
