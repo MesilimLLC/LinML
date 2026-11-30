@@ -29,6 +29,9 @@ public sealed record CacheArtifact
     /// <summary>Options digest hex from the directory name (the "-opt{hash}" suffix), or null when compiled with no options.</summary>
     public string? OptionsDigest { get; init; }
 
+    /// <summary>Plugin build digest hex from the directory name (the "-build{hash}" suffix), or null when compiled without a registered plugin build.</summary>
+    public string? PluginBuildDigest { get; init; }
+
     /// <summary>ORT version directory the artifact lives under.</summary>
     public required string OrtVersion { get; init; }
 
@@ -72,8 +75,8 @@ public sealed class CacheSidecar
 /// <summary>
 /// Scans, reads and deletes artifacts under the ep-context cache root.
 /// Layout produced by <see cref="EpContextCache"/>:
-/// <code>{root}/ep-context/{ep}[-opt{optionsDigestHex}]/{ortVersion}/{modelDigest}.compiled.onnx[.json]</code>
-/// <code>{root}/ep-context/{ep}[-opt{optionsDigestHex}]/{ortVersion}/{modelDigest}.onnx.bin</code>
+/// <code>{root}/ep-context/{ep}[-opt{optionsDigestHex}][-build{pluginBuildDigestHex}]/{ortVersion}/{modelDigest}.compiled.onnx[.json]</code>
+/// <code>{root}/ep-context/{ep}[-opt{optionsDigestHex}][-build{pluginBuildDigestHex}]/{ortVersion}/{modelDigest}.onnx.bin</code>
 /// </summary>
 public static class EpContextCacheScanner
 {
@@ -81,7 +84,7 @@ public static class EpContextCacheScanner
     public const string SidecarSuffix = ".json";
 
     private static readonly System.Text.RegularExpressions.Regex EpDirPattern =
-        new(@"^(?<ep>.+)-opt(?<opt>[0-9a-f]{64})$", System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        new(@"^(?<ep>.+?)(?:-opt(?<opt>[0-9a-f]{64}))?(?:-build(?<build>[0-9a-f]{64}))?$", System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     private static readonly System.Text.RegularExpressions.Regex ArtifactFilePattern =
         new(@"^(?<digest>[0-9a-fA-F]{64})\.(?<kind>compiled\.onnx|onnx\.bin)$", System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
@@ -151,7 +154,7 @@ public static class EpContextCacheScanner
         foreach (string epDir in SafeDirectories(epRoot))
         {
             string epName = Path.GetFileName(epDir);
-            var (provider, optionsDigest) = ParseEpDirectory(epName);
+            var (provider, optionsDigest, pluginBuildDigest) = ParseEpDirectory(epName);
             foreach (string ortDir in SafeDirectories(epDir))
             {
                 string ort = Path.GetFileName(ortDir);
@@ -186,6 +189,7 @@ public static class EpContextCacheScanner
                         Path = file,
                         Provider = provider,
                         OptionsDigest = optionsDigest,
+                        PluginBuildDigest = pluginBuildDigest,
                         OrtVersion = ort,
                         Digest = match.Groups["digest"].Value.ToLowerInvariant(),
                         Kind = kind,
@@ -203,6 +207,8 @@ public static class EpContextCacheScanner
             int c = string.CompareOrdinal(a.Provider, b.Provider);
             if (c != 0) return c;
             c = string.CompareOrdinal(a.OptionsDigest, b.OptionsDigest);
+            if (c != 0) return c;
+            c = string.CompareOrdinal(a.PluginBuildDigest, b.PluginBuildDigest);
             if (c != 0) return c;
             c = string.CompareOrdinal(a.OrtVersion, b.OrtVersion);
             if (c != 0) return c;
@@ -232,6 +238,11 @@ public static class EpContextCacheScanner
             if (!full.StartsWith(rootWithSep, StringComparison.Ordinal))
             {
                 errors.Add($"refusing to delete path outside {root}: {full}");
+                continue;
+            }
+            if (HasReparsePointBetween(root, full))
+            {
+                errors.Add($"refusing to delete through a symlinked directory: {full}");
                 continue;
             }
             foreach (string path in new[] { full, SidecarPathFor(full) })
@@ -274,7 +285,9 @@ public static class EpContextCacheScanner
         {
             try
             {
-                if (Directory.Exists(current) && !Directory.EnumerateFileSystemEntries(current).Any())
+                var attributes = File.GetAttributes(current);
+                if (!attributes.HasFlag(FileAttributes.ReparsePoint)
+                    && !Directory.EnumerateFileSystemEntries(current).Any())
                 {
                     Directory.Delete(current, recursive: false);
                     current = Path.GetDirectoryName(current)!;
@@ -289,23 +302,65 @@ public static class EpContextCacheScanner
         }
     }
 
-    private static (string Provider, string? OptionsDigest) ParseEpDirectory(string name)
+    private static (string Provider, string? OptionsDigest, string? PluginBuildDigest) ParseEpDirectory(string name)
     {
         var match = EpDirPattern.Match(name);
-        return match.Success
-            ? (match.Groups["ep"].Value, match.Groups["opt"].Value)
-            : (name, null);
+        if (!match.Success)
+        {
+            return (name, null, null);
+        }
+        string? opt = match.Groups["opt"].Success ? match.Groups["opt"].Value : null;
+        string? build = match.Groups["build"].Success ? match.Groups["build"].Value : null;
+        return (match.Groups["ep"].Value, opt, build);
+    }
+
+    // Symlinks inside the cache root must not be followed into paths outside it;
+    // otherwise `prune`/`clear` would delete files the user never cached.
+    private static bool HasReparsePointBetween(string root, string target)
+    {
+        string relative = Path.GetRelativePath(root, target);
+        string current = Path.GetFullPath(root);
+        foreach (string segment in relative.Split(Path.DirectorySeparatorChar))
+        {
+            if (segment is "" or "." or "..")
+            {
+                continue;
+            }
+            current = Path.Combine(current, segment);
+            try
+            {
+                if (File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint))
+                {
+                    return true;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static IEnumerable<string> SafeDirectories(string path)
     {
-        try { return Directory.EnumerateDirectories(path).ToList(); }
+        try
+        {
+            return Directory.EnumerateDirectories(path)
+                .Where(d => !File.GetAttributes(d).HasFlag(FileAttributes.ReparsePoint))
+                .ToList();
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
     }
 
     private static IEnumerable<string> SafeFiles(string path)
     {
-        try { return Directory.EnumerateFiles(path).ToList(); }
+        try
+        {
+            return Directory.EnumerateFiles(path)
+                .Where(f => !File.GetAttributes(f).HasFlag(FileAttributes.ReparsePoint))
+                .ToList();
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
     }
 }

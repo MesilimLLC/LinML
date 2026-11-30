@@ -39,11 +39,16 @@ public static class CacheCommand
 
         command.SetAction(parseResult =>
         {
-            string? provider = parseResult.GetValue(providerOption);
             string root = ResolveCacheRoot(parseResult.GetValue(rootOption));
             bool json = parseResult.GetValue(jsonOption);
+            var (providerFilter, providerError) = ResolveProviderFilter(parseResult.GetValue(providerOption));
+            if (providerError is not null)
+            {
+                Console.Error.WriteLine($"Error: {providerError}");
+                return 2;
+            }
 
-            var entries = Select(EpContextCacheScanner.ScanCache(root), provider);
+            var entries = Select(EpContextCacheScanner.ScanCache(root), providerFilter);
             if (json)
             {
                 WriteJson(new
@@ -58,7 +63,7 @@ public static class CacheCommand
 
             if (entries.Count == 0)
             {
-                Console.WriteLine($"Cache is empty{(provider is null ? "" : $" for provider '{provider}'")} (root: {root})");
+                Console.WriteLine($"Cache is empty{(providerFilter is null ? "" : $" for provider '{providerFilter}'")} (root: {root})");
                 return 0;
             }
             PrintTable(entries);
@@ -86,8 +91,13 @@ public static class CacheCommand
 
         command.SetAction(parseResult =>
         {
-            string? provider = parseResult.GetValue(providerOption);
             double? olderThan = parseResult.GetValue(olderThanOption);
+            var (providerFilter, providerError) = ResolveProviderFilter(parseResult.GetValue(providerOption));
+            if (providerError is not null)
+            {
+                Console.Error.WriteLine($"Error: {providerError}");
+                return 2;
+            }
             if (olderThan is < 0)
             {
                 Console.Error.WriteLine("Error: --older-than must be >= 0 (days)");
@@ -98,13 +108,13 @@ public static class CacheCommand
             bool json = parseResult.GetValue(jsonOption);
             string root = ResolveCacheRoot(parseResult.GetValue(rootOption));
 
-            if (requireFilter && olderThan is null && provider is null)
+            if (requireFilter && olderThan is null && providerFilter is null)
             {
                 Console.Error.WriteLine("Error: prune needs --older-than <days> and/or --provider; use 'linml cache clear' to remove everything");
                 return 2;
             }
 
-            var entries = Select(EpContextCacheScanner.ScanCache(root), provider);
+            var entries = Select(EpContextCacheScanner.ScanCache(root), providerFilter);
             if (olderThan is { } days)
             {
                 DateTime cutoff = DateTime.UtcNow.AddDays(-days);
@@ -209,22 +219,42 @@ public static class CacheCommand
     private static string ResolveCacheRoot(string? overrideRoot) =>
         string.IsNullOrWhiteSpace(overrideRoot) ? EpContextCache.CacheRoot() : Path.GetFullPath(overrideRoot);
 
-    private static List<CacheArtifact> Select(IReadOnlyList<CacheArtifact> entries, string? providerArg)
+    /// <summary>
+    /// Resolve --provider into (filter, null) or (null, error). A missing flag means no filter;
+    /// an unknown or whitespace-only value is a usage error, never a silent match-everything.
+    /// </summary>
+    private static (string? Filter, string? Error) ResolveProviderFilter(string? providerArg)
     {
-        if (string.IsNullOrWhiteSpace(providerArg))
+        if (providerArg is null)
         {
-            return entries.ToList();
+            return (null, null);
         }
-        // Accept CLI aliases (cuda, trt-rtx, ...); fall back to matching the raw EP name.
-        string filter = ProviderArgs.ParseProvider(providerArg)?.Value ?? providerArg.Trim();
-        return entries.Where(e => string.Equals(e.Provider, filter, StringComparison.OrdinalIgnoreCase)).ToList();
+        string trimmed = providerArg.Trim();
+        if (trimmed.Length == 0)
+        {
+            return (null, "--provider must not be empty (omit it to select all providers)");
+        }
+        try
+        {
+            return (ProviderArgs.ParseProvider(trimmed)?.Value ?? trimmed, null);
+        }
+        catch (ArgumentException ex)
+        {
+            return (null, ex.Message);
+        }
     }
+
+    private static List<CacheArtifact> Select(IReadOnlyList<CacheArtifact> entries, string? filter) =>
+        filter is null
+            ? entries.ToList()
+            : entries.Where(e => string.Equals(e.Provider, filter, StringComparison.OrdinalIgnoreCase)).ToList();
 
     private static object EntryJson(CacheArtifact e) => new
     {
         path = e.Path,
         provider = e.Provider,
         optionsDigest = e.OptionsDigest,
+        pluginBuildDigest = e.PluginBuildDigest,
         ortVersion = e.OrtVersion,
         kind = e.Kind == CacheArtifactKind.CompiledArtifact ? "compiled" : "ep-context",
         digest = e.Digest,
@@ -249,6 +279,14 @@ public static class CacheCommand
             if (e.Sidecar?.Options is { Count: > 0 } options)
             {
                 detail += $" [opt: {string.Join(",", options.Select(kv => kv.Key + "=" + kv.Value))}]";
+            }
+            else if (e.OptionsDigest is not null)
+            {
+                detail += $" [opt:{e.OptionsDigest[..12]}]";
+            }
+            if (e.PluginBuildDigest is not null)
+            {
+                detail += $" [bld:{e.PluginBuildDigest[..12]}]";
             }
             Console.WriteLine($"{Truncate(e.Provider, 31),-31} {kind,-11} {Truncate(e.OrtVersion, 8),-8} {e.Digest[..Math.Min(12, e.Digest.Length)],-14} {FormatBytes(e.Bytes),-9} {FormatAge(e.LastWriteUtc),-7} {detail}");
         }

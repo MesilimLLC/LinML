@@ -150,6 +150,81 @@ public sealed class EpContextCacheScannerTests : IDisposable
     }
 
     [Fact]
+    public void ScanCache_ParsesPluginBuildSuffix()
+    {
+        string build = new string('f', 64);
+        SeedArtifact($"NvTensorRTRTXExecutionProvider-build{build}", "1.32.0", new string('a', 64), ".compiled.onnx");
+
+        var entry = Assert.Single(EpContextCacheScanner.ScanCache(_root));
+        Assert.Equal("NvTensorRTRTXExecutionProvider", entry.Provider);
+        Assert.Equal(build, entry.PluginBuildDigest);
+        Assert.Null(entry.OptionsDigest);
+    }
+
+    [Fact]
+    public void ScanCache_ParsesOptionsAndPluginBuildSuffixTogether()
+    {
+        string opt = new string('1', 64);
+        string build = new string('2', 64);
+        SeedArtifact($"NvTensorRTRTXExecutionProvider-opt{opt}-build{build}", "1.32.0", new string('a', 64), ".compiled.onnx");
+
+        var entry = Assert.Single(EpContextCacheScanner.ScanCache(_root));
+        Assert.Equal("NvTensorRTRTXExecutionProvider", entry.Provider);
+        Assert.Equal(opt, entry.OptionsDigest);
+        Assert.Equal(build, entry.PluginBuildDigest);
+    }
+
+    [Fact]
+    public void ScanCache_SkipsSymlinkedDirectories()
+    {
+        string outside = Path.Combine(_root, "outside");
+        Directory.CreateDirectory(outside);
+        string digest = new string('a', 64);
+        string ort = Path.Combine(outside, "1.32.0");
+        Directory.CreateDirectory(ort);
+        File.WriteAllBytes(Path.Combine(ort, digest + ".onnx.bin"), new byte[16]);
+
+        string link = Path.Combine(_root, "ep-context", "CPUExecutionProvider");
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        Directory.CreateSymbolicLink(link, outside);
+
+        Assert.Empty(EpContextCacheScanner.ScanCache(_root));
+    }
+
+    [Fact]
+    public void DeleteArtifacts_RefusesThroughSymlinkedDirectories()
+    {
+        string outside = Path.Combine(_root, "outside");
+        Directory.CreateDirectory(outside);
+        string ort = Path.Combine(outside, "1.32.0");
+        Directory.CreateDirectory(ort);
+        string digest = new string('a', 64);
+        string target = Path.Combine(ort, digest + ".onnx.bin");
+        File.WriteAllBytes(target, new byte[16]);
+
+        string link = Path.Combine(_root, "ep-context", "CPUExecutionProvider");
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        Directory.CreateSymbolicLink(link, outside);
+
+        var rogue = new CacheArtifact
+        {
+            Path = Path.Combine(link, "1.32.0", digest + ".onnx.bin"),
+            Provider = "CPUExecutionProvider",
+            OrtVersion = "1.32.0",
+            Digest = digest,
+            Kind = CacheArtifactKind.EpContextBlob,
+            Bytes = 16,
+            LastWriteUtc = DateTime.UtcNow,
+        };
+
+        var (deleted, _, errors) = EpContextCacheScanner.DeleteArtifacts(_root, new[] { rogue });
+
+        Assert.Equal(0, deleted);
+        Assert.Single(errors);
+        Assert.True(File.Exists(target));
+    }
+
+    [Fact]
     public void DeleteArtifacts_RefusesPathsOutsideCacheRoot()
     {
         string outside = Path.Combine(_root, "outside.bin");

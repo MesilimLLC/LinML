@@ -174,6 +174,41 @@ public sealed class CacheCommandTests : IDisposable
     }
 
     [Fact]
+    public void Provider_WhitespaceValue_ListExits2()
+    {
+        var (exitCode, _, stderr) = CliTestHost.Run("cache", "list", "--cache-root", _root, "--provider", "   ");
+        Assert.Equal(2, exitCode);
+        Assert.Contains("--provider", stderr);
+    }
+
+    [Fact]
+    public void Provider_WhitespaceValue_PruneExits2()
+    {
+        var (exitCode, _, stderr) = CliTestHost.Run("cache", "prune", "--cache-root", _root, "--provider", "   ", "--older-than", "0", "--yes");
+        Assert.Equal(2, exitCode);
+        Assert.Contains("--provider", stderr);
+    }
+
+    [Fact]
+    public void Provider_UnknownName_Exits2()
+    {
+        var (exitCode, _, stderr) = CliTestHost.Run("cache", "list", "--cache-root", _root, "--provider", "cudea");
+        Assert.Equal(2, exitCode);
+        Assert.Contains("Unknown provider", stderr);
+    }
+
+    [Fact]
+    public void Prune_ProviderWhitespace_DoesNotDeleteEverything()
+    {
+        string blob = SeedBlob("CPUExecutionProvider", "1.32.0", new string('7', 64));
+
+        var (exitCode, _, _) = CliTestHost.Run("cache", "prune", "--cache-root", _root, "--provider", "  ", "--yes");
+
+        Assert.Equal(2, exitCode);
+        Assert.True(File.Exists(blob));
+    }
+
+    [Fact]
     public void ConfirmDeletion_RequiresAffirmativeAnswer()
     {
         using var output = new StringWriter();
