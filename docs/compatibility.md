@@ -34,6 +34,40 @@ not yet verified on aarch64 hardware with an NVIDIA GPU. QNN on aarch64 is verif
 | MIGraphXExecutionProvider | ✅ Verified (Daytona MI355X gfx950) | `evidence/migraphx-run.json`, MGXKernel on MIGraphXExecutionProvider, exact logits |
 | QNNExecutionProvider | ✅ Verified (Qualcomm Dragonwing, QCS-class, Hexagon NPU) | 2026-11-29, Qualcomm Device Cloud session: QNN 2.6.0 vendored through the catalog on real aarch64 (Qualcomm Linux 1.6, Yocto userland); tiny conv model executes with correct output [11, 22, 13, 24, 15, 26] matching the CPU reference; rpcmem_init/libxdsprpc fastrpc messages confirm DSP engagement. Requires ADSP_LIBRARY_PATH pointing at the vendored plugin directory; LinML sets it at registration time when unset. One FullyConnected op falls back to CPU inside the graph (HTP validation error 3110), which is normal QNN partitioning, not a defect |
 
+## AOT Compile Verification
+
+`linml probe` verifies each provider on two legs: the inference leg (fixture model
+executes with correct output) and the compile leg (`linml compile` against the same
+fixture). Verdicts are cached per fingerprint `(provider, OS/arch, ORT version, EP
+build identity, driver version)`; use `--no-cache` to re-probe after changing the
+environment, and `--json` for machine-readable rows with `compileStatus` /
+`compileDetail` fields. Compile-leg verdicts:
+
+| Verdict | Meaning |
+|---------|---------|
+| `pass` | EPContext artifact produced; lands in the shared ep-context cache, so the compile warms the cache for later `linml run` calls |
+| `unsupported` | the EP has no compile API (cpu, cuda, trt built-in); a capability fact, not a failure |
+| `fail` | compile was attempted on an applicable provider and broke |
+| `skip` | the provider is not applicable on this host, so compile was not attempted |
+
+Probe exits non-zero when any applicable provider fails either leg.
+
+### Compile evidence matrix (reference host: RTX 5070, WSL2, ORT 1.32, 2026-11-29)
+
+| Provider | Inference leg | Compile leg | Notes |
+|----------|---------------|-------------|-------|
+| CPUExecutionProvider | pass | unsupported | no compile API by design |
+| CUDAExecutionProvider | pass | unsupported | no compile API by design |
+| NvTensorRTRTXExecutionProvider | pass | **pass** | 403 ms compile of the fixture; artifact loads through the cache-aware session factory |
+| QNNExecutionProvider | verified on Hexagon NPU (table above) | **unverified** | requires a Device Cloud or local aarch64 re-run of `linml probe`; the plugin EP implements the compile API (QNN context binary generation is its standard NPU deployment path) |
+| OpenVINOExecutionProvider | verified on Intel Xeon (table above) | **unverified** | requires Intel hardware; on this AMD host the plugin registers but exposes zero EP devices |
+| MIGraphXExecutionProvider | verified on MI355X (table above) | **unverified** | requires the ROCm host; on this host the plugin .so fails to load (`libmigraphx_c.so.3` absent without ROCm) |
+
+To close the unverified rows, run `linml probe --no-cache` on the target hardware
+and record the JSON rows here. QNN in particular is the open NPU compile item: its
+inference leg is already proven on Hexagon, but the EPContext compile path (the
+artifact `linml compile` produces) has not been exercised on any platform.
+
 ## Known Limitations
 
 - **Publish size 306 MB (was 511 MB):** `linux-x64` framework-dependent publish.
