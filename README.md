@@ -33,6 +33,7 @@ LinML also provides `LinML.Catalog`, the Linux counterpart to WinML's `Execution
   - [Diagnostic Readiness Probe (`linml doctor`)](#diagnostic-readiness-probe-linml-doctor)
   - [Model Inspection (`linml inspect`)](#model-inspection-linml-inspect)
   - [Model Inference (`linml run`)](#model-inference-linml-run)
+  - [Model Preparation (`linml prepare`)](#model-preparation-linml-prepare)
   - [Model Compilation (`linml compile`)](#model-compilation-linml-compile)
   - [Benchmarking Suite (`linml bench`)](#benchmarking-suite-linml-bench)
   - [Persistent Session Serving (`linml serve`)](#persistent-session-serving-linml-serve)
@@ -632,6 +633,23 @@ linml run --model model.onnx --inputs inputs.json [options]
 }
 ```
 *(Supports `float32`, `float16`, `int64`, and `int32`)*. See [Input Schema](docs/input-schema.md).
+
+---
+
+### Model Preparation (`linml prepare`)
+
+Prepares a model for compile or inference: ORT graph optimization in-process, plus optional dynamic weight quantization for the providers (NPU-class plugin EPs especially) that compile meaningfully only on quantized models:
+
+```bash
+linml prepare --model model.onnx --output model.prepared.onnx [options]
+```
+
+#### Options:
+- `--optimize <level>`: ORT graph optimization (`basic`, `extended`, or `all`). `all` may embed hardware-specific transforms, so prefer `extended` for portable artifacts.
+- `--quantize <mode>`: `dynamic` quantizes weights to int8 with no calibration data, via a vendored `onnxruntime`/`onnx` Python install under `~/.local/linml-deps/py-deps` (requires `python3` and either `pip3` with `--python` support or `python3 -m pip`; first use downloads the pinned wheels).
+- `--json`: Output results as JSON.
+
+Steps run in order (optimize, then quantize) and the output is written atomically: a failed step leaves no partial file. `linml prepare` pairs with `linml compile` for the full AOT path: `linml prepare --optimize extended --quantize dynamic` then `linml compile --provider qnn`.
 
 ---
 
