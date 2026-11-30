@@ -5,6 +5,7 @@
     <Project Path="src/LinML.Contracts/LinML.Contracts.csproj" />
     <Project Path="src/LinML.Policy/LinML.Policy.csproj" />
     <Project Path="src/LinML.Runtime.Onnx/LinML.Runtime.Onnx.csproj" />
+    <Project Path="src/LinML.Session/LinML.Session.csproj" />
     <Project Path="src/LinML.Cli/LinML.Cli.csproj" />
   </Folder>
   <Folder Name="/tests/">

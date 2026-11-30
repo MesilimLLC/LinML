@@ -39,6 +39,7 @@
     <ProjectReference Include="..\LinML.Contracts\LinML.Contracts.csproj" />
     <ProjectReference Include="..\LinML.Policy\LinML.Policy.csproj" />
     <ProjectReference Include="..\LinML.Runtime.Onnx\LinML.Runtime.Onnx.csproj" />
+    <ProjectReference Include="..\LinML.Session\LinML.Session.csproj" />
   </ItemGroup>
 
   <ItemGroup>
