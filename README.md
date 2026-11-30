@@ -635,6 +635,27 @@ linml run --model model.onnx --inputs inputs.json [options]
 ```
 *(Supports `float32`, `float16`, `int64`, and `int32`)*. See [Input Schema](docs/input-schema.md).
 
+#### Device selection policy
+
+When `--provider` is omitted, `linml run`/`bench`/`serve` select the best provider automatically: every vendored catalog plugin applicable to this host is registered up front, each candidate is smoke-tested with the actual model (load, session creation, a real inference run), and the first ready provider in preference order wins. CPU is always the final fallback:
+
+| Rank | Provider | Rationale |
+|------|----------|-----------|
+| 1 | `trt-rtx` | best inference performance on RTX-class NVIDIA |
+| 2 | `trt` (classic TensorRT) | NVIDIA, older EP generation |
+| 3 | `cuda` | NVIDIA fallback without TensorRT |
+| 4 | `migraphx` | AMD ROCm |
+| 5 | `qnn` | Snapdragon Hexagon NPU |
+| 6 | `openvino` | Intel CPU/GPU/NPU |
+| — | unknown EPs | after known accelerators, before CPU |
+| last | `cpu` | always available, always last |
+
+The ranking only chooses among providers actually usable on the host: a plugin that is not vendored, fails to load, exposes no devices, or cannot run the model is skipped, and the fallback chain in the output records why each candidate was rejected. Because only providers present on the host compete, the static order adapts automatically: on a Snapdragon machine `qnn` is effectively first, and on a CPU-only host selection degenerates to `cpu` with no noise.
+
+With an explicit `--provider`, the fallback is narrower and predictable: the requested provider, then CPU, never another accelerator. Use `--require-provider` to disable even the CPU fallback.
+
+Compilation artifacts participate transparently: once `linml compile` has produced an artifact for the selected provider, session creation prefers it (see [Model Compilation](#model-compilation-linml-compile)). Artifact presence does not change the ranking itself — the policy optimizes for execution throughput over startup cost, since the EP-context cache amortizes first-run compile cost anyway.
+
 ---
 
 ### Model Preparation (`linml prepare`)

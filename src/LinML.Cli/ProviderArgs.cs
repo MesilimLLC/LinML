@@ -141,68 +141,131 @@ public static class ProviderArgs
             var spec = KnownPlugins.All.FirstOrDefault(p => p.Id == requestedProvider);
             if (spec is not null)
             {
-                var shortName = GetShortName(spec.Id);
-                bool MatchesProvider(string key) =>
-                    string.Equals(key, spec.RegistrationName, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(key, spec.Id.Value, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(key, shortName, StringComparison.OrdinalIgnoreCase);
-
-                bool explicitOnCommandLine = explicitArgKeys.Any(MatchesProvider);
-                bool alreadySpecified = result.Keys.Any(MatchesProvider);
-
-                string? libraryPath = null;
-
-                // TRT_RTX_CUSTOM_EP points at a locally built plugin .so. It is the
-                // documented override for trt-rtx, so it outranks a mapping inherited
-                // from the environment (env-gpu-deps.sh); an explicit --ep-library
-                // still wins over it.
-                if (spec.Id == ProviderId.TensorrtRtx && !explicitOnCommandLine)
-                {
-                    var custom = Environment.GetEnvironmentVariable(TrtRtxCustomEpEnvVar);
-                    if (!string.IsNullOrWhiteSpace(custom) && File.Exists(custom))
-                    {
-                        libraryPath = custom;
-                    }
-                }
-
-                // The opted-in WSL2 build outranks the stock wheel on WSL2 hosts: both when
-                // nothing is mapped and when the inherited mapping (a shell that sourced
-                // env-gpu-deps.sh before the patch was installed) is just the stock wheel.
-                // An explicit --ep-library, TRT_RTX_CUSTOM_EP, or any other inherited path
-                // stays authoritative.
-                if (libraryPath is null && !explicitOnCommandLine && spec.Id == ProviderId.TensorrtRtx
-                    && (!alreadySpecified || result.Where(kv => MatchesProvider(kv.Key)).Any(kv => IsStockWheelPath(kv.Value, spec))))
-                {
-                    libraryPath = ResolveWslVariant(spec, customRoot);
-                }
-
-                if (libraryPath is null && !alreadySpecified)
-                {
-                    libraryPath = spec.FindLibrary(customRoot);
-                }
-
-                if (libraryPath is not null)
-                {
-                    // Drop any inherited/aliased mapping for this provider so it is
-                    // registered once, under the canonical name.
-                    foreach (var key in result.Keys.Where(MatchesProvider).ToList())
-                    {
-                        result.Remove(key);
-                    }
-
-                    var pluginDir = Path.GetDirectoryName(libraryPath);
-                    if (!string.IsNullOrEmpty(pluginDir))
-                    {
-                        KeepBundledLibraryHandles(
-                            PluginInstaller.LoadBundledLibraries(pluginDir, spec.LibraryFileName));
-                    }
-
-                    result[spec.RegistrationName] = libraryPath;
-                }
+                ResolveSpecLibraryInto(result, explicitArgKeys, spec, customRoot);
             }
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Parse repeated --ep-library name=path arguments and LINML_EP_LIBRARIES, and resolve
+    /// every vendored catalog plugin applicable to this host, not just one requested provider.
+    /// This is the zero-config (no --provider) resolution: automatic device selection can only
+    /// rank the plugin EPs it can see, so they must all be registered before discovery.
+    /// Specs the host cannot run (wrong architecture, missing hardware class) are skipped
+    /// rather than registered-and-rejected, so their failure noise stays out of every run.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> ResolveAllVendoredEpLibraries(
+        IEnumerable<string> args,
+        string? customRoot = null,
+        bool skipMalformed = false)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        var env = Environment.GetEnvironmentVariable(EpLibrariesEnvVar);
+        if (!string.IsNullOrWhiteSpace(env))
+        {
+            foreach (var pair in env.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                AddPair(result, pair, "environment variable " + EpLibrariesEnvVar, skipMalformed);
+            }
+        }
+
+        var explicitArgKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var arg in args)
+        {
+            AddPair(result, arg, "--ep-library", skipMalformed);
+            var eq = arg.IndexOf('=');
+            if (eq > 0)
+            {
+                explicitArgKeys.Add(arg[..eq].Trim());
+            }
+        }
+
+        foreach (var spec in KnownPlugins.All)
+        {
+            if (NotApplicableNote(spec.Id) is not null)
+            {
+                continue;
+            }
+
+            ResolveSpecLibraryInto(result, explicitArgKeys, spec, customRoot);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Resolve the library for one catalog plugin into <paramref name="result"/>, applying the
+    /// override chain (explicit --ep-library, TRT_RTX_CUSTOM_EP, the WSL2 patched build, the
+    /// stock wheel) and canonicalizing the key to the registration name. Bundled runtime
+    /// libraries beside the plugin are preloaded so the plugin's dependencies resolve.
+    /// </summary>
+    private static void ResolveSpecLibraryInto(
+        Dictionary<string, string> result,
+        HashSet<string> explicitArgKeys,
+        PluginPackageSpec spec,
+        string? customRoot)
+    {
+        var shortName = GetShortName(spec.Id);
+        bool MatchesProvider(string key) =>
+            string.Equals(key, spec.RegistrationName, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(key, spec.Id.Value, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(key, shortName, StringComparison.OrdinalIgnoreCase);
+
+        bool explicitOnCommandLine = explicitArgKeys.Any(MatchesProvider);
+        bool alreadySpecified = result.Keys.Any(MatchesProvider);
+
+        string? libraryPath = null;
+
+        // TRT_RTX_CUSTOM_EP points at a locally built plugin .so. It is the
+        // documented override for trt-rtx, so it outranks a mapping inherited
+        // from the environment (env-gpu-deps.sh); an explicit --ep-library
+        // still wins over it.
+        if (spec.Id == ProviderId.TensorrtRtx && !explicitOnCommandLine)
+        {
+            var custom = Environment.GetEnvironmentVariable(TrtRtxCustomEpEnvVar);
+            if (!string.IsNullOrWhiteSpace(custom) && File.Exists(custom))
+            {
+                libraryPath = custom;
+            }
+        }
+
+        // The opted-in WSL2 build outranks the stock wheel on WSL2 hosts: both when
+        // nothing is mapped and when the inherited mapping (a shell that sourced
+        // env-gpu-deps.sh before the patch was installed) is just the stock wheel.
+        // An explicit --ep-library, TRT_RTX_CUSTOM_EP, or any other inherited path
+        // stays authoritative.
+        if (libraryPath is null && !explicitOnCommandLine && spec.Id == ProviderId.TensorrtRtx
+            && (!alreadySpecified || result.Where(kv => MatchesProvider(kv.Key)).Any(kv => IsStockWheelPath(kv.Value, spec))))
+        {
+            libraryPath = ResolveWslVariant(spec, customRoot);
+        }
+
+        if (libraryPath is null && !alreadySpecified)
+        {
+            libraryPath = spec.FindLibrary(customRoot);
+        }
+
+        if (libraryPath is not null)
+        {
+            // Drop any inherited/aliased mapping for this provider so it is
+            // registered once, under the canonical name.
+            foreach (var key in result.Keys.Where(MatchesProvider).ToList())
+            {
+                result.Remove(key);
+            }
+
+            var pluginDir = Path.GetDirectoryName(libraryPath);
+            if (!string.IsNullOrEmpty(pluginDir))
+            {
+                KeepBundledLibraryHandles(
+                    PluginInstaller.LoadBundledLibraries(pluginDir, spec.LibraryFileName));
+            }
+
+            result[spec.RegistrationName] = libraryPath;
+        }
     }
 
     private static bool IsStockWheelPath(string path, PluginPackageSpec spec) =>

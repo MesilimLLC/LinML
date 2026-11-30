@@ -536,4 +536,91 @@ public class ProviderArgsTests : IDisposable
         Assert.NotNull(ProviderArgs.NotApplicableNote(ProviderId.MigraphX));
         Assert.DoesNotContain("catalog install", InferencePipeline.UnavailableReason(ProviderId.MigraphX), StringComparison.Ordinal);
     }
+
+    private static string VendorFakeLibrary(string root, PluginPackageSpec spec)
+    {
+        var dir = Path.Combine(root, spec.InstallSubdirectory);
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, spec.LibraryFileName);
+        File.WriteAllText(path, "fake-so-content");
+        return path;
+    }
+
+    [Fact]
+    public void ResolveAllVendoredEpLibraries_ResolvesEveryVendoredApplicableSpec()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "linml-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tempRoot);
+            var trtSo = VendorFakeLibrary(tempRoot, KnownPlugins.TensorrtRtx);
+            var ovSo = VendorFakeLibrary(tempRoot, KnownPlugins.OpenVino);
+
+            var result = ProviderArgs.ResolveAllVendoredEpLibraries([], customRoot: tempRoot);
+
+            Assert.Equal(trtSo, result[KnownPlugins.TensorrtRtx.RegistrationName]);
+            Assert.Equal(ovSo, result[KnownPlugins.OpenVino.RegistrationName]);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void ResolveAllVendoredEpLibraries_ExplicitMapping_StaysAuthoritative()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "linml-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tempRoot);
+            VendorFakeLibrary(tempRoot, KnownPlugins.TensorrtRtx);
+
+            var result = ProviderArgs.ResolveAllVendoredEpLibraries(
+                ["NvTensorRTRTXExecutionProvider=/custom/override.so"], customRoot: tempRoot);
+
+            Assert.Equal("/custom/override.so", result["NvTensorRTRTXExecutionProvider"]);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void ResolveAllVendoredEpLibraries_VendoredNonApplicableSpec_IsSkipped()
+    {
+        // QNN is arm64-only; even a vendored library must not resolve on an x64 host,
+        // or every zero-config run pays a registration failure for a plugin that can
+        // never apply. Only meaningful where the host really cannot run it.
+        if (System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+            != System.Runtime.InteropServices.Architecture.X64)
+        {
+            return;
+        }
+
+        var tempRoot = Path.Combine(Path.GetTempPath(), "linml-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tempRoot);
+            VendorFakeLibrary(tempRoot, KnownPlugins.Qnn);
+
+            var result = ProviderArgs.ResolveAllVendoredEpLibraries([], customRoot: tempRoot);
+
+            Assert.DoesNotContain(result.Keys, key => key.Contains("QNN", StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
 }
