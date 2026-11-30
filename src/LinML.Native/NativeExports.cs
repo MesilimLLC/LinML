@@ -118,71 +118,22 @@ public static class NativeExports
     public static IntPtr SessionCreate(IntPtr modelPath, IntPtr provider, IntPtr epOptionsJson, int requireProvider)
     {
         SetError(null);
-        string? model = Utf8(modelPath);
-        if (string.IsNullOrWhiteSpace(model))
+        if (!TryResolveModelPath(modelPath, out string? fullModel, out string? modelError))
         {
-            return Fail("model_path must be a non-empty, null-terminated UTF-8 path");
+            return Fail(modelError!);
         }
-        if (!File.Exists(model))
+        if (!TryParseProvider(Utf8(provider), out ProviderId? preferred, out string? providerError))
         {
-            return Fail($"model not found: {model}");
+            return Fail(providerError!);
         }
-        string fullModel;
-        try
-        {
-            fullModel = Path.GetFullPath(model);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return Fail($"invalid model_path: {ex.Message}");
-        }
-
-        ProviderId? preferred;
-        try
-        {
-            preferred = ProviderArgs.ParseProvider(NullIfEmpty(Utf8(provider)));
-        }
-        catch (ArgumentException ex)
-        {
-            return Fail(ex.Message);
-        }
-
         bool required = requireProvider != 0;
-
-        // Mirror the CLI: vendored/env plugin resolution first; if the requested
-        // provider's plugin cannot be resolved and it is required, fail hard.
-        var explicitLibraries = ProviderArgs.RegisterEpLibraries(
-            ProviderArgs.ParseEpLibraries(Array.Empty<string>()),
-            Array.Empty<string>(), warnings: null);
-        IReadOnlyDictionary<string, string> epLibraries;
-        try
+        if (!TryResolveEpLibraries(preferred, required, Utf8(provider), out IReadOnlyDictionary<string, string>? epLibraries, out string? libraryError))
         {
-            epLibraries = ProviderArgs.RegisterEpLibraries(
-                ProviderArgs.ResolveEpLibraries(Array.Empty<string>(), preferred),
-                Array.Empty<string>(), requiredProvider: preferred);
+            return Fail(libraryError!);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
+        if (!TryParseEpOptions(epOptionsJson, out IReadOnlyDictionary<string, string>? epOptions, out string? optionsError))
         {
-            if (required)
-            {
-                return Fail($"Required provider '{NullIfEmpty(Utf8(provider)) ?? "unknown"}' unavailable: {ex.Message}");
-            }
-            epLibraries = explicitLibraries;
-        }
-
-        IReadOnlyDictionary<string, string> epOptions = new Dictionary<string, string>();
-        string? optionsJson = Utf8(epOptionsJson);
-        if (!string.IsNullOrWhiteSpace(optionsJson))
-        {
-            try
-            {
-                epOptions = JsonSerializer.Deserialize(optionsJson, LinMLJsonContext.Default.DictionaryStringString)
-                    ?? new Dictionary<string, string>();
-            }
-            catch (JsonException ex)
-            {
-                return Fail($"ep_options_json is not a flat JSON object of string values: {ex.Message}");
-            }
+            return Fail(optionsError!);
         }
 
         // Preload vendored dependencies (cuDNN, TensorRT, ...) before ORT resolves them.
@@ -196,6 +147,115 @@ public static class NativeExports
             // preload failures are reported by provider discovery/registration, not here
         }
 
+        return OpenSession(fullModel!, preferred, required, epOptions!, epLibraries!);
+    }
+
+    private static bool TryResolveModelPath(IntPtr modelPath, out string? fullModel, out string? error)
+    {
+        fullModel = null;
+        error = null;
+        string? model = Utf8(modelPath);
+        if (string.IsNullOrWhiteSpace(model))
+        {
+            error = "model_path must be a non-empty, null-terminated UTF-8 path";
+            return false;
+        }
+        if (!File.Exists(model))
+        {
+            error = $"model not found: {model}";
+            return false;
+        }
+        try
+        {
+            fullModel = Path.GetFullPath(model);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            error = $"invalid model_path: {ex.Message}";
+            return false;
+        }
+        return true;
+    }
+
+    private static bool TryParseProvider(string? providerName, out ProviderId? preferred, out string? error)
+    {
+        preferred = null;
+        error = null;
+        try
+        {
+            preferred = ProviderArgs.ParseProvider(NullIfEmpty(providerName));
+            return true;
+        }
+        catch (ArgumentException ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static bool TryResolveEpLibraries(
+        ProviderId? preferred,
+        bool requireProvider,
+        string? providerName,
+        out IReadOnlyDictionary<string, string>? epLibraries,
+        out string? error)
+    {
+        epLibraries = null;
+        error = null;
+        var explicitLibraries = ProviderArgs.RegisterEpLibraries(
+            ProviderArgs.ParseEpLibraries(Array.Empty<string>()),
+            Array.Empty<string>(), warnings: null);
+        try
+        {
+            epLibraries = ProviderArgs.RegisterEpLibraries(
+                ProviderArgs.ResolveEpLibraries(Array.Empty<string>(), preferred),
+                Array.Empty<string>(), requiredProvider: preferred);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (requireProvider)
+            {
+                error = $"Required provider '{providerName ?? "unknown"}' unavailable: {ex.Message}";
+                return false;
+            }
+            epLibraries = explicitLibraries;
+            return true;
+        }
+    }
+
+    private static bool TryParseEpOptions(
+        IntPtr epOptionsJson,
+        out IReadOnlyDictionary<string, string>? epOptions,
+        out string? error)
+    {
+        epOptions = new Dictionary<string, string>();
+        error = null;
+        string? optionsJson = Utf8(epOptionsJson);
+        if (string.IsNullOrWhiteSpace(optionsJson))
+        {
+            return true;
+        }
+        try
+        {
+            epOptions = JsonSerializer.Deserialize(optionsJson, LinMLJsonContext.Default.DictionaryStringString)
+                ?? new Dictionary<string, string>();
+            return true;
+        }
+        catch (JsonException ex)
+        {
+            error = $"ep_options_json is not a flat JSON object of string values: {ex.Message}";
+            return false;
+        }
+    }
+
+    private static IntPtr OpenSession(
+        string fullModel,
+        ProviderId? preferred,
+        bool required,
+        IReadOnlyDictionary<string, string> epOptions,
+        IReadOnlyDictionary<string, string> epLibraries)
+    {
         ServiceProvider? services = null;
         try
         {

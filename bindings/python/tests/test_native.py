@@ -15,12 +15,19 @@ from linml._native import NativeLibraryError
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 TINY_MODEL = REPO_ROOT / "tests" / "fixtures" / "model.onnx"
 
-try:
-    NATIVE_AVAILABLE = _native.native_available()
-except NativeLibraryError:
-    NATIVE_AVAILABLE = False
-except Exception:
-    NATIVE_AVAILABLE = False
+def _native_available() -> bool:
+    try:
+        return _native.native_available()
+    except Exception:
+        # A library that is present but broken (e.g. an export the package does not
+        # provide) means the build is broken — fail loudly instead of skipping.
+        candidates = _native._library_candidates() if hasattr(_native, "_library_candidates") else []
+        if any(Path(c).is_file() for c in candidates):
+            raise
+        return False
+
+
+NATIVE_AVAILABLE = _native_available()
 
 
 @unittest.skipUnless(NATIVE_AVAILABLE, "liblinml is not available on this machine")
