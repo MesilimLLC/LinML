@@ -165,7 +165,7 @@ public static class NativeExports
         {
             if (required)
             {
-                return Fail($"Required provider '{provider}' unavailable: {ex.Message}");
+                return Fail($"Required provider '{NullIfEmpty(Utf8(provider)) ?? "unknown"}' unavailable: {ex.Message}");
             }
             epLibraries = explicitLibraries;
         }
