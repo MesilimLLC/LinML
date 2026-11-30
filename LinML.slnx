@@ -7,6 +7,7 @@
     <Project Path="src/LinML.Runtime.Onnx/LinML.Runtime.Onnx.csproj" />
     <Project Path="src/LinML.Session/LinML.Session.csproj" />
     <Project Path="src/LinML.Cli/LinML.Cli.csproj" />
+    <Project Path="src/LinML.Native/LinML.Native.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/LinML.Catalog.Tests/LinML.Catalog.Tests.csproj" />

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- linml -> liblinml.so -->
+    <AssemblyName>liblinml</AssemblyName>
+    <RootNamespace>LinML.Native</RootNamespace>
+    <NativeLib>Shared</NativeLib>
+    <PublishAot>true</PublishAot>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsPackable>false</IsPackable>
+    <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
+    <Description>C ABI (C ABI: linml.h) over the LinML session pipeline, for in-process embedding from Python, Go, Rust and other native callers. Published as liblinml.so.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LinML.Session\LinML.Session.csproj" />
+  </ItemGroup>
+
+  <!-- Resolve dlopen("libonnxruntime.so") (and friends) relative to liblinml.so itself,
+       so wheels/packages can ship libonnxruntime.so next to it. GNU ld keeps only the
+       last -rpath in DT_RUNPATH, so keep both by disabling new dtags (DT_RPATH accumulates). -->
+  <ItemGroup>
+    <ExtraLinkerArg Include="--disable-new-dtags" />
+    <ExtraLinkerArg Include="-rpath='$ORIGIN'" />
+  </ItemGroup>
+
+
+
+</Project>

@@ -39,16 +39,32 @@ internal static class InputFiles
     /// <summary>Parse an inputs JSON document (file content or `serve` request line).</summary>
     public static List<TensorInput> ParseInputs(string inputsJson)
     {
-        var inputDoc = JsonSerializer.Deserialize<InputDocument>(inputsJson, JsonOptions)
+        var inputDoc = JsonSerializer.Deserialize(inputsJson, LinMLJsonContext.Default.InputDocument)
             ?? throw new InvalidOperationException("Failed to parse inputs JSON");
 
-        return inputDoc.Tensors.Select(t => new TensorInput
+        return ToTensorInputs(inputDoc);
+    }
+
+    /// <summary>Map a parsed inputs document to tensor inputs. Shared by the CLI and the native library.</summary>
+    public static List<TensorInput> ToTensorInputs(InputDocument inputDoc) =>
+        inputDoc.Tensors.Select(t => new TensorInput
         {
             Name = t.Name,
             DataType = ParseDataType(t.Type),
             Shape = t.Shape,
             Data = t.Data
         }).ToList();
+
+    /// <summary>Synchronous <see cref="IdentifyModelAsync"/>.</summary>
+    public static ModelIdentity IdentifyModel(string path)
+    {
+        var modelBytes = File.ReadAllBytes(path);
+        return new ModelIdentity
+        {
+            Path = Path.GetFullPath(path),
+            Sha256 = Convert.ToHexString(SHA256.HashData(modelBytes)).ToLowerInvariant(),
+            SizeBytes = modelBytes.Length
+        };
     }
 
     /// <summary>Compute the identity (path, sha256, size) of a model file.</summary>

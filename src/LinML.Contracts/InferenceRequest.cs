@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace LinML.Contracts;
 
 /// <summary>
@@ -22,6 +24,7 @@ public sealed record TensorInput
     public required IReadOnlyList<float> Data { get; init; }
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<TensorDataType>))]
 public enum TensorDataType
 {
     Float32,
