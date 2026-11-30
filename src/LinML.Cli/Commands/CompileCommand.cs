@@ -2,6 +2,7 @@ using LinML.Catalog;
 using LinML.Contracts;
 using LinML.Runtime.Onnx;
 using System.CommandLine;
+using System.Reflection;
 using System.Text.Json;
 
 namespace LinML.Cli.Commands;
@@ -179,15 +180,19 @@ public static class CompileCommand
             var epLibraries = ProviderArgs.RegisterEpLibraries(mappings, explicitArgs, requiredProvider: target);
 
             var snapshotDirectory = Directory.CreateTempSubdirectory("linml-compile-");
+            string? modelDigestForSidecar = null;
+            IReadOnlyDictionary<string, string>? scopedOptionsForSidecar = null;
             try
             {
                 string snapshot = EpContextCache.CopyModelSnapshot(model, snapshotDirectory.FullName);
                 string modelDigest = EpContextCache.ModelDigest(snapshot);
                 var scopedOptions = ProviderArgs.OptionsForProvider(epOptions, target);
+                modelDigestForSidecar = modelDigest;
+                scopedOptionsForSidecar = scopedOptions;
                 if (artifact is null)
                 {
                     artifact = EpContextCache.CompiledModelPath(
-                        CacheRoot(), target.Value, ortVersion, modelDigest, scopedOptions,
+                        EpContextCache.CacheRoot(), target.Value, ortVersion, modelDigest, scopedOptions,
                         EpContextCache.PluginBuildDigest(target.Value, epLibraries));
                 }
                 outcome = OnnxCompiler.CompileForProvider(
@@ -197,6 +202,33 @@ public static class CompileCommand
             finally
             {
                 snapshotDirectory.Delete(recursive: true);
+            }
+
+            // Sidecar: only for cache-keyed artifacts (explicit --output stays untouched).
+            // Best-effort — the artifact is already valid without it; a failure here
+            // must not turn a successful compile into a failure.
+            if (outcome.Success && output is null && artifact is not null)
+            {
+                try
+                {
+                    EpContextCacheScanner.WriteSidecar(artifact, new CacheSidecar
+                    {
+                        ModelPath = Path.GetFullPath(model),
+                        ModelDigest = modelDigestForSidecar,
+                        Provider = target.Value,
+                        OrtVersion = ortVersion,
+                        Options = scopedOptionsForSidecar is { Count: > 0 } opts ? new Dictionary<string, string>(opts) : null,
+                        ArtifactBytes = outcome.ArtifactBytes,
+                        CreatedUtc = DateTimeOffset.UtcNow,
+                        LinmlVersion = typeof(CompileCommand).Assembly
+                            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()
+                            ?.InformationalVersion,
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"Warning: compiled artifact written, but the cache sidecar could not be written: {ex.Message}");
+                }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -238,10 +270,4 @@ public static class CompileCommand
         }
     }
 
-    private static string CacheRoot() =>
-        Path.Combine(
-            Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { Length: > 0 } xdg
-                ? xdg
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache"),
-            "linml");
 }
