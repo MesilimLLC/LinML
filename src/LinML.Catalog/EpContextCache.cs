@@ -29,6 +29,19 @@ namespace LinML.Catalog;
 public static class EpContextCache
 {
     /// <summary>
+    /// Root of the cache: <c>$XDG_CACHE_HOME/linml</c> or <c>~/.cache/linml</c>.
+    /// All cache layout knowledge in this class (and the compiled-artifact path in
+    /// <see cref="CompiledModelPath(string, string, string, string, IReadOnlyDictionary{string, string})"/>)
+    /// hangs off this root.
+    /// </summary>
+    public static string CacheRoot() =>
+        Path.Combine(
+            Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { Length: > 0 } xdg
+                ? xdg
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache"),
+            "linml");
+
+    /// <summary>
     /// Derives the deterministic context-file path for a model. The key is
     /// (EP name, ORT version, SHA-256 of the model bytes), because a compiled
     /// blob is only meaningful to the EP build that produced it; keying by

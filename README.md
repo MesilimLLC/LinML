@@ -35,6 +35,7 @@ LinML also provides `LinML.Catalog`, the Linux counterpart to WinML's `Execution
   - [Model Inference (`linml run`)](#model-inference-linml-run)
   - [Model Preparation (`linml prepare`)](#model-preparation-linml-prepare)
   - [Model Compilation (`linml compile`)](#model-compilation-linml-compile)
+  - [Compile Cache (`linml cache`)](#compile-cache-linml-cache)
   - [Provider Execution Verification (`linml probe`)](#provider-execution-verification-linml-probe)
   - [Benchmarking Suite (`linml bench`)](#benchmarking-suite-linml-bench)
   - [Persistent Session Serving (`linml serve`)](#persistent-session-serving-linml-serve)
@@ -671,6 +672,27 @@ linml compile --model model.onnx [options]
 - `--json`: Output results as JSON.
 
 Compilation support is provider-dependent: TensorRT-RTX compiles; CPU and CUDA do not implement the compile API and report as non-compiling EPs. Matrix mode isolates per-provider faults, so a missing plugin or absent hardware for one provider does not affect the others.
+
+---
+
+### Compile Cache (`linml cache`)
+
+Inspect and manage everything under `~/.cache/linml/ep-context/` (rooted at `$XDG_CACHE_HOME/linml/ep-context` when `XDG_CACHE_HOME` is set): AOT-compiled artifacts written by `linml compile` (and warmed as a side effect of `linml probe`), the JSON sidecar each artifact ships with (recording the model path, digest, provider, ORT version and raw provider options — everything the content-addressed file name deliberately does not carry), and ORT `ep.context` blobs written at session time.
+
+```bash
+linml cache list                          # table of artifacts with sizes, ages, and provenance
+linml cache list --json                   # machine-readable
+linml cache list --provider trt-rtx       # filter by provider (alias or raw EP name)
+linml cache prune --older-than 30         # delete artifacts older than 30 days
+linml cache prune --provider qnn --dry-run
+linml cache clear --provider cuda --yes   # delete everything for one provider
+linml cache clear --yes                   # nuke the whole cache
+```
+
+- Deleting is always safe: session creation falls back to the original model when a cached artifact is missing, and ORT rewrites `ep.context` blobs on demand. Probe and compile runs repopulate the cache.
+- Both destructive commands print what matched and require `--yes` (or interactive confirmation on a TTY). In `--json` mode, `--yes` or `--dry-run` is required. `prune` refuses to run with no filter at all; use `clear` for that.
+- `--cache-root <dir>` overrides the cache root (useful for testing).
+- Artifacts compiled before the sidecar existed, and ORT `ep.context` blobs, list with path-derived metadata only (provider, ORT version, digest, size, age) — model path and options are only available via sidecars.
 
 ---
 
