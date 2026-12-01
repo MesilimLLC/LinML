@@ -59,10 +59,8 @@ public static class RunCommand
                 }
 
                 var preferredProvider = ProviderArgs.ParseProvider(providerName);
-                // An inherited mapping (LINML_EP_LIBRARIES) for another provider that fails to
-                // load here is skipped with a warning; the requested provider's own is not.
-                var explicitLibraries = ProviderArgs.RegisterEpLibraries(
-                    ProviderArgs.ParseEpLibraries(epLibraryArgs), epLibraryArgs, warnings: Console.Error);
+                // A bad --ep-library fails here, before any vendored resolution.
+                ProviderArgs.RegisterCommandLineEpLibraries(epLibraryArgs);
 
                 IReadOnlyDictionary<string, string> epLibraries;
                 try
@@ -85,7 +83,10 @@ public static class RunCommand
                         Console.Error.WriteLine($"Error: {ex.Message}{(hint is null ? string.Empty : " " + hint)}");
                         return 3;
                     }
-                    epLibraries = explicitLibraries;
+                    // An inherited mapping (LINML_EP_LIBRARIES) that fails to load
+                    // here is skipped with a warning.
+                    epLibraries = ProviderArgs.RegisterEpLibraries(
+                        ProviderArgs.ParseEpLibraries(epLibraryArgs), epLibraryArgs, warnings: Console.Error);
                 }
                 var epOptions = ProviderArgs.ParseEpOptions(epOptionArgs);
 

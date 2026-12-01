@@ -112,29 +112,7 @@ public static class ProviderArgs
         string? customRoot = null,
         bool skipMalformed = false)
     {
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
-
-        var env = Environment.GetEnvironmentVariable(EpLibrariesEnvVar);
-        if (!string.IsNullOrWhiteSpace(env))
-        {
-            foreach (var pair in env.Split(';', StringSplitOptions.RemoveEmptyEntries))
-            {
-                AddPair(result, pair, "environment variable " + EpLibrariesEnvVar, skipMalformed);
-            }
-        }
-
-        // Keys named explicitly on the command line. These outrank both the
-        // inherited environment mapping and TRT_RTX_CUSTOM_EP.
-        var explicitArgKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var arg in args)
-        {
-            AddPair(result, arg, "--ep-library", skipMalformed);
-            var eq = arg.IndexOf('=');
-            if (eq > 0)
-            {
-                explicitArgKeys.Add(arg[..eq].Trim());
-            }
-        }
+        var (result, explicitArgKeys) = ReadMappings(args, skipMalformed);
 
         if (requestedProvider is not null)
         {
@@ -161,27 +139,7 @@ public static class ProviderArgs
         string? customRoot = null,
         bool skipMalformed = false)
     {
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
-
-        var env = Environment.GetEnvironmentVariable(EpLibrariesEnvVar);
-        if (!string.IsNullOrWhiteSpace(env))
-        {
-            foreach (var pair in env.Split(';', StringSplitOptions.RemoveEmptyEntries))
-            {
-                AddPair(result, pair, "environment variable " + EpLibrariesEnvVar, skipMalformed);
-            }
-        }
-
-        var explicitArgKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var arg in args)
-        {
-            AddPair(result, arg, "--ep-library", skipMalformed);
-            var eq = arg.IndexOf('=');
-            if (eq > 0)
-            {
-                explicitArgKeys.Add(arg[..eq].Trim());
-            }
-        }
+        var (result, explicitArgKeys) = ReadMappings(args, skipMalformed);
 
         foreach (var spec in KnownPlugins.All)
         {
@@ -197,6 +155,55 @@ public static class ProviderArgs
     }
 
     /// <summary>
+    /// The mappings from LINML_EP_LIBRARIES overlaid with the --ep-library arguments,
+    /// together with the keys named on the command line.
+    /// </summary>
+    private static (Dictionary<string, string> Mappings, HashSet<string> ExplicitArgKeys) ReadMappings(
+        IEnumerable<string> args,
+        bool skipMalformed)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        var env = Environment.GetEnvironmentVariable(EpLibrariesEnvVar);
+        if (!string.IsNullOrWhiteSpace(env))
+        {
+            foreach (var pair in env.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                AddPair(result, pair, "environment variable " + EpLibrariesEnvVar, skipMalformed);
+            }
+        }
+
+        // Keys named explicitly on the command line. These outrank both the
+        // inherited environment mapping and TRT_RTX_CUSTOM_EP.
+        var explicitArgKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var arg in args)
+        {
+            AddPair(result, arg, "--ep-library", skipMalformed);
+            var eq = arg.IndexOf('=');
+            if (eq > 0)
+            {
+                explicitArgKeys.Add(arg[..eq].Trim());
+            }
+        }
+
+        return (result, explicitArgKeys);
+    }
+
+    /// <summary>
+    /// Register only the libraries named by --ep-library, failing fast on a bad one. Runs
+    /// ahead of vendored resolution; inherited mappings are left out because resolution may
+    /// replace them, and a name cannot be re-registered with a different path.
+    /// </summary>
+    public static void RegisterCommandLineEpLibraries(IReadOnlyCollection<string> args)
+    {
+        var (mappings, explicitArgKeys) = ReadMappings(args, skipMalformed: false);
+        RegisterEpLibraries(
+            mappings.Where(kv => explicitArgKeys.Contains(kv.Key))
+                .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal),
+            args);
+    }
+
+    /// <summary>
     /// Resolve the library for one catalog plugin into <paramref name="result"/>, applying the
     /// override chain (explicit --ep-library, TRT_RTX_CUSTOM_EP, the WSL2 patched build, the
     /// stock wheel) and canonicalizing the key to the registration name. Bundled runtime
@@ -208,28 +215,62 @@ public static class ProviderArgs
         PluginPackageSpec spec,
         string? customRoot)
     {
-        var shortName = GetShortName(spec.Id);
-        bool MatchesProvider(string key) =>
-            string.Equals(key, spec.RegistrationName, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(key, spec.Id.Value, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(key, shortName, StringComparison.OrdinalIgnoreCase);
+        bool explicitOnCommandLine = explicitArgKeys.Any(key => IsMappingFor(key, spec));
+        string? libraryPath = SelectLibraryPath(result, explicitOnCommandLine, spec, customRoot);
+        if (libraryPath is null)
+        {
+            return;
+        }
 
-        bool explicitOnCommandLine = explicitArgKeys.Any(MatchesProvider);
-        bool alreadySpecified = result.Keys.Any(MatchesProvider);
+        // Drop any inherited/aliased mapping for this provider so it is
+        // registered once, under the canonical name.
+        foreach (var key in result.Keys.Where(key => IsMappingFor(key, spec)).ToList())
+        {
+            result.Remove(key);
+        }
 
-        string? libraryPath = null;
+        var pluginDir = Path.GetDirectoryName(libraryPath);
+        if (!string.IsNullOrEmpty(pluginDir))
+        {
+            KeepBundledLibraryHandles(
+                PluginInstaller.LoadBundledLibraries(pluginDir, spec.LibraryFileName));
+        }
 
+        result[spec.RegistrationName] = libraryPath;
+    }
+
+    /// <summary>
+    /// The library that overrides or fills the mapping for <paramref name="spec"/>, or null
+    /// when the existing mappings stand (or nothing is installed).
+    /// </summary>
+    private static string? SelectLibraryPath(
+        Dictionary<string, string> mappings,
+        bool explicitOnCommandLine,
+        PluginPackageSpec spec,
+        string? customRoot)
+    {
+        bool alreadySpecified = mappings.Keys.Any(key => IsMappingFor(key, spec));
+        string? overridePath = spec.Id == ProviderId.TensorrtRtx && !explicitOnCommandLine
+            ? TrtRtxOverride(mappings, alreadySpecified, spec, customRoot)
+            : null;
+
+        return overridePath ?? (alreadySpecified ? null : spec.FindLibrary(customRoot));
+    }
+
+    private static string? TrtRtxOverride(
+        Dictionary<string, string> mappings,
+        bool alreadySpecified,
+        PluginPackageSpec spec,
+        string? customRoot)
+    {
         // TRT_RTX_CUSTOM_EP points at a locally built plugin .so. It is the
         // documented override for trt-rtx, so it outranks a mapping inherited
         // from the environment (env-gpu-deps.sh); an explicit --ep-library
         // still wins over it.
-        if (spec.Id == ProviderId.TensorrtRtx && !explicitOnCommandLine)
+        var custom = Environment.GetEnvironmentVariable(TrtRtxCustomEpEnvVar);
+        if (!string.IsNullOrWhiteSpace(custom) && File.Exists(custom))
         {
-            var custom = Environment.GetEnvironmentVariable(TrtRtxCustomEpEnvVar);
-            if (!string.IsNullOrWhiteSpace(custom) && File.Exists(custom))
-            {
-                libraryPath = custom;
-            }
+            return custom;
         }
 
         // The opted-in WSL2 build outranks the stock wheel on WSL2 hosts: both when
@@ -237,35 +278,9 @@ public static class ProviderArgs
         // env-gpu-deps.sh before the patch was installed) is just the stock wheel.
         // An explicit --ep-library, TRT_RTX_CUSTOM_EP, or any other inherited path
         // stays authoritative.
-        if (libraryPath is null && !explicitOnCommandLine && spec.Id == ProviderId.TensorrtRtx
-            && (!alreadySpecified || result.Where(kv => MatchesProvider(kv.Key)).Any(kv => IsStockWheelPath(kv.Value, spec))))
-        {
-            libraryPath = ResolveWslVariant(spec, customRoot);
-        }
-
-        if (libraryPath is null && !alreadySpecified)
-        {
-            libraryPath = spec.FindLibrary(customRoot);
-        }
-
-        if (libraryPath is not null)
-        {
-            // Drop any inherited/aliased mapping for this provider so it is
-            // registered once, under the canonical name.
-            foreach (var key in result.Keys.Where(MatchesProvider).ToList())
-            {
-                result.Remove(key);
-            }
-
-            var pluginDir = Path.GetDirectoryName(libraryPath);
-            if (!string.IsNullOrEmpty(pluginDir))
-            {
-                KeepBundledLibraryHandles(
-                    PluginInstaller.LoadBundledLibraries(pluginDir, spec.LibraryFileName));
-            }
-
-            result[spec.RegistrationName] = libraryPath;
-        }
+        bool replaceable = !alreadySpecified
+            || mappings.Any(kv => IsMappingFor(kv.Key, spec) && IsStockWheelPath(kv.Value, spec));
+        return replaceable ? ResolveWslVariant(spec, customRoot) : null;
     }
 
     private static bool IsStockWheelPath(string path, PluginPackageSpec spec) =>

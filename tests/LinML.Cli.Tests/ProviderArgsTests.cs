@@ -537,6 +537,18 @@ public class ProviderArgsTests : IDisposable
         Assert.DoesNotContain("catalog install", InferencePipeline.UnavailableReason(ProviderId.MigraphX), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void RegisterCommandLineEpLibraries_FailsOnlyForCommandLineMappings()
+    {
+        using var layout = new WslLayout();
+        layout.SetEnv("InheritedExecutionProvider=/nonexistent/inherited.so");
+
+        ProviderArgs.RegisterCommandLineEpLibraries([]);
+
+        Assert.Throws<ArgumentException>(() => ProviderArgs.RegisterCommandLineEpLibraries(
+            ["CommandLineExecutionProvider=/nonexistent/explicit.so"]));
+    }
+
     private static string VendorFakeLibrary(string root, PluginPackageSpec spec)
     {
         var dir = Path.Combine(root, spec.InstallSubdirectory);
@@ -553,13 +565,16 @@ public class ProviderArgsTests : IDisposable
         try
         {
             Directory.CreateDirectory(tempRoot);
-            var trtSo = VendorFakeLibrary(tempRoot, KnownPlugins.TensorrtRtx);
-            var ovSo = VendorFakeLibrary(tempRoot, KnownPlugins.OpenVino);
+            // Which plugins apply depends on the host (OpenVINO is x64-only, QNN arm64-only).
+            var applicable = KnownPlugins.All
+                .Where(spec => ProviderArgs.NotApplicableNote(spec.Id) is null)
+                .Select(spec => (Spec: spec, Path: VendorFakeLibrary(tempRoot, spec)))
+                .ToList();
+            Assert.NotEmpty(applicable);
 
             var result = ProviderArgs.ResolveAllVendoredEpLibraries([], customRoot: tempRoot);
 
-            Assert.Equal(trtSo, result[KnownPlugins.TensorrtRtx.RegistrationName]);
-            Assert.Equal(ovSo, result[KnownPlugins.OpenVino.RegistrationName]);
+            Assert.All(applicable, entry => Assert.Equal(entry.Path, result[entry.Spec.RegistrationName]));
         }
         finally
         {
