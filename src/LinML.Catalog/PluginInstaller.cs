@@ -1,3 +1,4 @@
+using System.Net;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
@@ -80,15 +81,28 @@ internal sealed class PluginInstaller(HttpMessageHandler? httpHandler = null)
         }
     }
 
+    /// <summary>Total download attempts for a transient failure (see <see cref="IsTransient"/>).</summary>
+    internal const int MaxDownloadAttempts = 3;
+
+    /// <summary>Delay before retry n (1-based); tests shorten it.</summary>
+    internal Func<int, TimeSpan> RetryDelay { get; init; } = attempt => TimeSpan.FromSeconds(2 * attempt);
+
+    /// <summary>
+    /// Statuses worth retrying from the pinned URL. GitHub release downloads redirect to a signed
+    /// <c>release-assets.githubusercontent.com</c> URL whose token lives five minutes, and the
+    /// redirect itself is cached, so a client can be handed an already-expired URL; the asset host
+    /// then answers the non-standard <c>618 jwt:expired</c>. Requesting the pinned URL again yields
+    /// a fresh redirect. Timeouts, throttling and server errors are retried for the same reason.
+    /// </summary>
+    internal static bool IsTransient(HttpStatusCode status) =>
+        (int)status is 618 or 408 or 429 or >= 500;
+
     private async Task DownloadAndVerifyAsync(PluginPackageSpec spec, string destination, CancellationToken cancellationToken)
     {
         using var client = _httpHandler is null ? new HttpClient() : new HttpClient(_httpHandler, disposeHandler: false);
         client.Timeout = TimeSpan.FromMinutes(15);
 
-        using HttpResponseMessage response = await client
-            .GetAsync(spec.WheelUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-            .ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await GetWithRetryAsync(client, spec.WheelUrl, cancellationToken).ConfigureAwait(false);
 
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         await using (Stream source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
@@ -108,6 +122,35 @@ internal sealed class PluginInstaller(HttpMessageHandler? httpHandler = null)
         {
             throw new InvalidDataException(
                 $"sha256 mismatch for {spec.WheelUrl}: expected {spec.WheelSha256}, got {actual}.");
+        }
+    }
+
+    /// <summary>
+    /// GETs <paramref name="url"/>, retrying transient statuses from the pinned URL itself so each
+    /// attempt follows a freshly issued redirect. The last failure is reported unchanged.
+    /// </summary>
+    private async Task<HttpResponseMessage> GetWithRetryAsync(HttpClient client, Uri url, CancellationToken cancellationToken)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            HttpResponseMessage response = await client
+                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+            if (response.IsSuccessStatusCode)
+            {
+                return response;
+            }
+
+            if (attempt >= MaxDownloadAttempts || !IsTransient(response.StatusCode))
+            {
+                using (response)
+                {
+                    response.EnsureSuccessStatusCode();
+                }
+            }
+
+            response.Dispose();
+            await Task.Delay(RetryDelay(attempt), cancellationToken).ConfigureAwait(false);
         }
     }
 
