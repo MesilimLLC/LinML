@@ -5,12 +5,12 @@
 // liblinml.so is required at build and run time. Obtain it from a release
 // asset (linml-native-<version>-linux-x64.tar.gz), from the linml Python
 // wheel (linml/_native/liblinml.so), or build it from source with
-// `dotnet publish src/LinML.Native -c Release -r linux-x64`.
+// `dotnet publish src/LinML.Native -c Release -r linux-x64 -o artifacts/native/linux-x64`.
 //
 // Linking: the package links with `-llinml`. Make the library visible to the
 // linker and the loader, e.g.
 //
-//	export CGO_CFLAGS="-I/path/to/linml.h"
+//	export CGO_CFLAGS="-I/path/to/dir/with/linml.h"
 //	export CGO_LDFLAGS="-L/path/to/dir/with/liblinml.so -Wl,-rpath,/path/to/dir/with/liblinml.so"
 //
 // or install liblinml.so into a standard location such as /usr/local/lib and

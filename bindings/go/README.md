@@ -13,13 +13,14 @@ run time. Options:
    [releases page](https://github.com/mesalimllc/LinML/releases) and copy `liblinml.so` and
    `libonnxruntime.so` together into e.g. `/usr/local/lib/linml/`.
 2. Or use the copy bundled in the Python wheel (`linml/_native/` after `pip download linml`).
-3. Or build from source: `dotnet publish src/LinML.Native -c Release -r linux-x64`.
+3. Or build from source: `dotnet publish src/LinML.Native -c Release -r linux-x64 -o artifacts/native/linux-x64`
+   (the header is `bindings/native/linml.h`).
 
 Then point the toolchain at it (or drop both `.so` files in a standard linker path and
 `ldconfig`):
 
 ```bash
-export CGO_CFLAGS="-I/path/to/linml.h"
+export CGO_CFLAGS="-I/path/to/dir/with/linml.h"
 export CGO_LDFLAGS="-L/path/to/dir/with/liblinml.so -Wl,-rpath,/path/to/dir/with/liblinml.so"
 ```
 
@@ -53,7 +54,8 @@ func main() {
 
 ## Notes
 
-- One `Session` per goroutine; sessions are not safe for concurrent `Run` calls.
+- A `Session` can be shared between goroutines, but its calls are serialized; use one
+  `Session` per goroutine to run inference in parallel.
 - GPU execution providers need the matching provider libraries installed, exactly as for
   the CLI (`linml-native` ships the CPU provider; CUDA/TensorRT need the vendor stack).
 - `linml.h` lives at `bindings/native/linml.h` and documents the ABI — this package is a

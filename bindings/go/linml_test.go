@@ -74,10 +74,19 @@ func TestUnknownProviderFails(t *testing.T) {
 func TestRequireProviderRequired(t *testing.T) {
 	// 'qnn' cannot run on this host; with RequireProvider the create must fail
 	// instead of falling back to CPU. On Qualcomm hosts this test is skipped.
-	if out, err := NewSession(fixtureModel(t), WithProvider("qnn"), WithRequireProvider()); err == nil {
-		out.Close()
-		t.Skip("qnn is available on this host; nothing to assert")
+	out, err := NewSession(fixtureModel(t), WithProvider("qnn"), WithRequireProvider())
+	if err != nil {
+		return
 	}
+	defer out.Close()
+	provider, err := out.Provider()
+	if err != nil {
+		t.Fatalf("Provider: %v", err)
+	}
+	if provider != "QNNExecutionProvider" {
+		t.Fatalf("required qnn, but the session was created with %s", provider)
+	}
+	t.Skip("qnn is available on this host; nothing to assert")
 }
 
 func TestRunJSONRoundTrip(t *testing.T) {

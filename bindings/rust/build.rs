@@ -9,7 +9,8 @@ fn main() {
         });
 
     println!("cargo:rustc-link-search=native={}", dir.display());
-    // Let the produced test/binary find the library at runtime without LD_LIBRARY_PATH.
+    // Lets this crate's own tests find the library without LD_LIBRARY_PATH. Cargo does
+    // not pass this on to dependent executables (see README.md).
     println!("cargo:rustc-link-arg=-Wl,-rpath,{}", dir.display());
     println!("cargo:rustc-link-lib=dylib=linml");
     println!("cargo:rerun-if-env-changed=LINML_NATIVE_LIB_DIR");

@@ -8,13 +8,33 @@ the same provider-selection, fallback and artifact-cached inference pipeline as 
 The crate links against `liblinml.so` at build time. Point the build at it:
 
 ```bash
-# from a repository checkout, after `dotnet publish src/LinML.Native -c Release -r linux-x64`
+# from the root of a repository checkout
+dotnet publish src/LinML.Native -c Release -r linux-x64 -o artifacts/native/linux-x64
 export LINML_NATIVE_LIB_DIR=$PWD/artifacts/native/linux-x64
 ```
 
 or install `liblinml.so` into a standard linker path. Release tarballs
 (`linml-native-<version>-linux-x64.tar.gz`) and the Python wheel both ship it, along with
 `libonnxruntime.so` (which `liblinml.so` locates via its `$ORIGIN` rpath).
+
+## Running your executable
+
+The rpath set by this crate's build script applies only to the crate's own targets, not to
+executables that depend on it. At run time, either add the library directory to the loader
+path:
+
+```bash
+export LD_LIBRARY_PATH=$LINML_NATIVE_LIB_DIR:$LD_LIBRARY_PATH
+```
+
+or set an rpath from your own package's `build.rs`:
+
+```rust
+let dir = std::env::var("LINML_NATIVE_LIB_DIR").unwrap();
+println!("cargo:rustc-link-arg-bins=-Wl,-rpath,{dir}");
+```
+
+Neither is needed when `liblinml.so` is installed in a standard loader path.
 
 ## Example
 

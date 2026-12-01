@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"unsafe"
@@ -99,12 +100,12 @@ type Result struct {
 }
 
 // Session is an in-process inference session. Create with NewSession, free
-// with Close. Run may be called from multiple goroutines; Close waits for
-// in-flight calls to finish and prevents new ones. The underlying ONNX
-// Runtime session is shared, so throughput is limited by the runtime's own
-// thread pool — use one Session per goroutine for maximum parallelism.
+// with Close. It is safe to share between goroutines, but calls on one Session
+// are serialized because the C ABI allows one thread per handle at a time;
+// Close waits for the in-flight call and prevents new ones. Use one Session
+// per goroutine to run inference in parallel.
 type Session struct {
-	mu     sync.RWMutex
+	mu     sync.Mutex
 	handle unsafe.Pointer
 }
 
@@ -117,6 +118,7 @@ func Version() string {
 }
 
 // lastError fetches (a copy of) the thread-local error set by the last call.
+// The caller must hold runtime.LockOSThread across that call and this one.
 func lastError() string {
 	return C.GoString(C.linml_last_error())
 }
@@ -164,6 +166,9 @@ func NewSession(modelPath string, opts ...Option) (*Session, error) {
 		require = 1
 	}
 
+	// The error slot is per OS thread: stay on this one until it is read.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	handle := C.linml_session_create(path, provider, epJSON, C.int(require))
 	if handle == nil {
 		return nil, fmt.Errorf("linml: %s", lastError())
@@ -173,11 +178,13 @@ func NewSession(modelPath string, opts ...Option) (*Session, error) {
 
 // Provider returns the EP selected for this session (e.g. "CPUExecutionProvider").
 func (s *Session) Provider() (string, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.handle == nil {
 		return "", ErrSessionClosed
 	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	cs := C.linml_session_provider(s.handle)
 	if cs == nil {
 		return "", fmt.Errorf("linml: %s", lastError())
@@ -192,13 +199,15 @@ func (s *Session) RunJSON(inputsJSON string) ([]byte, error) {
 	if strings.IndexByte(inputsJSON, 0) >= 0 {
 		return nil, errors.New("linml: inputs JSON contains a NUL byte")
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.handle == nil {
 		return nil, ErrSessionClosed
 	}
 	inputs := C.CString(inputsJSON)
 	defer C.free(unsafe.Pointer(inputs))
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	out := C.linml_session_run(s.handle, inputs)
 	if out == nil {
 		return nil, fmt.Errorf("linml: %s", lastError())

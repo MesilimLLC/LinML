@@ -5,6 +5,9 @@
 //! `LINML_NATIVE_LIB_DIR` environment variable, or place `liblinml.so` in the
 //! repository layout at `artifacts/native/linux-x64/` (the default). See
 //! `build.rs` and `README.md`.
+//!
+//! Executables that depend on this crate also need the library at run time:
+//! set `LD_LIBRARY_PATH` or an rpath in their own build script (`README.md`).
 
 use std::ffi::{CStr, CString};
 use std::fmt;
