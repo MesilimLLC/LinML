@@ -17,7 +17,7 @@ public static class CompileCommand
 {
     private static readonly string[] MatrixProviders = ["cpu", "cuda", "trt", "trt-rtx", "openvino", "qnn", "migraphx"];
 
-    private sealed record MatrixRow(string Provider, bool Success, string Detail, long Ms, long Bytes, bool Unsupported);
+    private sealed record MatrixRow(string Provider, bool Success, string Detail, long Ms, long Bytes, bool Unsupported, bool Verified);
 
     public static Command Create(Microsoft.Extensions.DependencyInjection.ServiceProvider _, Option<bool> jsonOption)
     {
@@ -28,7 +28,9 @@ public static class CompileCommand
         var outputOption = new Option<string?>("--output") { Description = "Compiled artifact path (default: cache-keyed location)" };
         var epOptionOption = new Option<string[]>("--ep-option") { Description = "Provider option: key=value or provider:key=value (repeatable)" };
         var epLibraryOption = new Option<string[]>("--ep-library") { Description = "Plugin EP library as name=path (repeatable)" };
-        var allowPartialOption = new Option<bool>("--allow-partial") { Description = "Allow a partially compiled artifact: subgraphs the provider cannot compile stay on CPU fallback inside the artifact" };
+        var allowPartialOption = new Option<bool>("--allow-partial") { Description = "Allow a partially compiled artifact: subgraphs the provider cannot compile stay on CPU fallback inside the artifact. If nothing compiles, no artifact is written and the provider reports unsupported" };
+
+        var verifyOption = new Option<bool>("--verify") { Description = "After compiling, load the artifact into a session for the same provider and publish it only if it loads (slower: TensorRT builds an engine). Without it the artifact is only checked for compiled nodes" };
 
         command.Options.Add(modelOption);
         command.Options.Add(providerOption);
@@ -36,6 +38,7 @@ public static class CompileCommand
         command.Options.Add(epOptionOption);
         command.Options.Add(epLibraryOption);
         command.Options.Add(allowPartialOption);
+        command.Options.Add(verifyOption);
 
         command.SetAction(parseResult => Execute(
             parseResult.GetValue(modelOption)!,
@@ -44,6 +47,7 @@ public static class CompileCommand
             parseResult.GetValue(epOptionOption) ?? [],
             parseResult.GetValue(epLibraryOption) ?? [],
             parseResult.GetValue(allowPartialOption),
+            parseResult.GetValue(verifyOption),
             parseResult.GetValue(jsonOption)));
 
         return command;
@@ -56,6 +60,7 @@ public static class CompileCommand
         string[] epOptionArgs,
         string[] epLibraryArgs,
         bool allowPartial,
+        bool verify,
         bool json)
     {
         if (!File.Exists(model))
@@ -98,7 +103,7 @@ public static class CompileCommand
             var rows = new List<MatrixRow>();
             foreach (var target in targets)
             {
-                rows.Add(CompileTarget(model, target, output, ortVersion, epOptions, epLibraryArgs, allowPartial, matrix: providerName is null));
+                rows.Add(CompileTarget(model, target, output, ortVersion, epOptions, epLibraryArgs, allowPartial, verify, matrix: providerName is null));
             }
 
             WriteRows(rows, json);
@@ -155,6 +160,7 @@ public static class CompileCommand
         IReadOnlyDictionary<string, string> epOptions,
         string[] epLibraryArgs,
         bool allowPartial,
+        bool verify,
         bool matrix)
     {
         string? artifact = output;
@@ -176,11 +182,18 @@ public static class CompileCommand
                     EpContextCache.PluginBuildDigest(target.Value, epLibraries));
                 outcome = OnnxCompiler.CompileForProvider(
                     snapshot, target, artifact, scopedOptions, epLibraries,
-                    errorIfNoNodesCompiled: !allowPartial);
+                    errorIfNoNodesCompiled: !allowPartial, verifyLoad: verify);
             }
             finally
             {
                 snapshotDirectory.Delete(recursive: true);
+            }
+
+            // --allow-partial found nothing to compile for this key: an artifact an earlier
+            // version left here is stale. Only the mode that used to write it cleans it up.
+            if (outcome.NothingCompiled && output is null)
+            {
+                RemoveStalePassthroughArtifact(artifact!);
             }
 
             // Sidecar: only for cache-keyed artifacts (explicit --output stays untouched).
@@ -207,7 +220,7 @@ public static class CompileCommand
         }
 
         return new MatrixRow(target.Value, outcome.Success, DescribeOutcome(outcome, artifact),
-            (long)outcome.Duration.TotalMilliseconds, outcome.ArtifactBytes, outcome.Unsupported);
+            (long)outcome.Duration.TotalMilliseconds, outcome.ArtifactBytes, outcome.Unsupported, outcome.Verified);
     }
 
     /// <summary>
@@ -250,8 +263,39 @@ public static class CompileCommand
         }
     }
 
+    // Versions before the one that stopped publishing them cached a "passthrough" artifact
+    // (no EPContext node) at this key for --allow-partial. It is the first file a later
+    // session looks for, so a cache-keyed --allow-partial compile that finds nothing to
+    // compile removes it. `artifact` is always the content-addressed cache path here
+    // (--output is null), never a user-supplied file such as the source model.
+    // Only that exact kind of file goes: a real artifact, or a file that cannot be read,
+    // is left in place. Best-effort, like the sidecar.
+    private static void RemoveStalePassthroughArtifact(string artifact)
+    {
+        try
+        {
+            if (!File.Exists(artifact) || !OnnxCompiler.IsPassthroughArtifact(artifact))
+            {
+                return;
+            }
+
+            File.Delete(artifact);
+            File.Delete(EpContextCacheScanner.SidecarPathFor(artifact));
+            Console.Error.WriteLine($"Note: removed a stale artifact left by an earlier version (it contained no compiled nodes): {artifact}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"Warning: could not remove the stale artifact {artifact}: {ex.Message}");
+        }
+    }
+
     private static string DescribeOutcome(OnnxCompiler.CompileOutcome outcome, string? artifact)
     {
+        if (outcome.NothingCompiled)
+        {
+            return OnnxCompiler.NoArtifactMessage;
+        }
+
         if (!outcome.Success)
         {
             return outcome.Unsupported
@@ -259,9 +303,8 @@ public static class CompileCommand
                 : outcome.ErrorMessage ?? "compile failed";
         }
 
-        return outcome.Unsupported
-            ? $"no nodes compiled; passthrough artifact -> {artifact}"
-            : $"compiled in {outcome.Duration.TotalMilliseconds:F0}ms, {outcome.ArtifactBytes} bytes -> {artifact}";
+        string verified = outcome.Verified ? ", verified loadable" : "";
+        return $"compiled in {outcome.Duration.TotalMilliseconds:F0}ms, {outcome.ArtifactBytes} bytes{verified} -> {artifact}";
     }
 
     private static void WriteRows(List<MatrixRow> rows, bool json)
@@ -275,7 +318,8 @@ public static class CompileCommand
                 unsupported = r.Unsupported,
                 detail = r.Detail,
                 durationMs = r.Ms,
-                artifactBytes = r.Bytes
+                artifactBytes = r.Bytes,
+                verified = r.Verified
             })));
             return;
         }

@@ -46,7 +46,7 @@ environment, and `--json` for machine-readable rows with `compileStatus` /
 | Verdict | Meaning |
 |---------|---------|
 | `pass` | EPContext artifact produced; lands in the shared ep-context cache, so the compile warms the cache for later `linml run` calls |
-| `unsupported` | the EP has no compile API (cpu, cuda, trt built-in); a capability fact, not a failure |
+| `unsupported` | the EP compiled nothing (cpu, cuda, trt built-in have no compile API); a capability fact, not a failure. No artifact is written, with or without `--allow-partial` |
 | `fail` | compile was attempted on an applicable provider and broke |
 | `skip` | the provider is not applicable on this host, so compile was not attempted |
 
