@@ -2,6 +2,12 @@
 
 All notable changes to LinML are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- `linml compile --allow-partial` no longer leaves a compiled artifact in the cache that ONNX Runtime cannot load. When nothing was compiled (no `EPContext` node in the output) no artifact is written and the provider reports `unsupported`, as in strict mode. On the built-in TensorRT provider the old output held fused `TRTKernel` nodes that no runtime can resolve, so every later `linml run` logged "Compiled artifact ... rejected" and silently fell back to the original model while still passing. **Behaviour change:** `compile --allow-partial` on cpu, cuda and trt (and any provider that compiles zero nodes) now exits 1 with `success: false` instead of exiting 0 with `success: true`; `unsupported` is unchanged, `artifactBytes` is 0, and the cpu and cuda passthrough files, which were plain re-serialized copies of the model, are no longer cached.
+- Cached artifacts written by earlier versions for such a compile (no `EPContext` node) are ignored at session creation, and removed by the next `linml compile` for the same model, provider and options. `linml cache clear --provider <name> --yes` removes them directly.
+
 ## [0.6.2] - 2026-11-29
 
 ### Added

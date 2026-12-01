@@ -1,3 +1,6 @@
+using LinML.Catalog;
+using LinML.Contracts;
+using LinML.Runtime.Onnx;
 using System.Text.Json;
 using Xunit;
 
@@ -5,8 +8,8 @@ namespace LinML.Cli.Tests;
 
 /// <summary>
 /// `linml compile` verdict semantics: an EP without a compile API reports
-/// unsupported, and --allow-partial keeps that verdict honest while still
-/// writing the passthrough artifact (CPU fallback inside the artifact).
+/// unsupported, and --allow-partial keeps that verdict honest: when nothing was
+/// compiled there is no artifact to accept, so none is written.
 /// </summary>
 public class CompileCommandTests
 {
@@ -42,11 +45,10 @@ public class CompileCommandTests
     }
 
     [Fact]
-    public async Task Compile_CpuAllowPartial_WritesPassthroughArtifact_RunsOnCpu()
+    public async Task Compile_CpuAllowPartial_NothingCompiled_WritesNoArtifact()
     {
         string model = CliTestHost.Fixture("model.onnx");
-        string inputs = CliTestHost.Fixture("inputs.json");
-        if (!File.Exists(model) || !File.Exists(inputs))
+        if (!File.Exists(model))
         {
             return;
         }
@@ -62,24 +64,20 @@ public class CompileCommandTests
                 "--allow-partial",
                 "--json"));
 
-            Assert.Equal(0, exitCode);
-            Assert.True(File.Exists(output), "--allow-partial did not write the passthrough artifact");
+            // Nothing was compiled, so --allow-partial has no partial artifact to accept:
+            // the verdict matches strict mode. A "passthrough artifact" is not left behind
+            // (for TensorRT it is not even loadable, and every later run would reject it).
+            Assert.Equal(1, exitCode);
+            Assert.False(File.Exists(output), "--allow-partial wrote an artifact although nothing was compiled");
 
             using var doc = JsonDocument.Parse(stdout);
             var row = doc.RootElement[0];
-            Assert.True(row.GetProperty("success").GetBoolean());
+            Assert.False(row.GetProperty("success").GetBoolean());
             Assert.True(row.GetProperty("unsupported").GetBoolean());
-
-            // The passthrough artifact must still load: uncompiled nodes execute
-            // on CPU fallback inside the artifact.
-            var (runExit, runOut, _) = await Task.Run(() => CliTestHost.Run(
-                "run",
-                "--model", output,
-                "--inputs", inputs,
-                "--provider", "cpu",
-                "--json"));
-            Assert.Equal(0, runExit);
-            Assert.Contains("11", runOut);
+            Assert.Equal(0, row.GetProperty("artifactBytes").GetInt64());
+            string detail = row.GetProperty("detail").GetString() ?? "";
+            Assert.Contains("no artifact written", detail);
+            Assert.DoesNotContain("passthrough", detail);
         }
         finally
         {
@@ -87,6 +85,58 @@ public class CompileCommandTests
             {
                 File.Delete(output);
             }
+        }
+    }
+}
+
+/// <summary>
+/// Artifacts that earlier versions cached for a compile that produced no EPContext node.
+/// Runs in the WslProbe collection because XDG_CACHE_HOME is redirected process-wide.
+/// </summary>
+[Collection("WslProbe")]
+public class CompileStaleArtifactTests
+{
+    [Fact]
+    public async Task Compile_CpuAllowPartial_NothingCompiled_RemovesStalePassthroughArtifactAtItsKey()
+    {
+        string model = CliTestHost.Fixture("model.onnx");
+        if (!File.Exists(model))
+        {
+            return;
+        }
+
+        string xdg = Path.Combine(Path.GetTempPath(), "linml-compile-stale-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(xdg);
+        string? before = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+        try
+        {
+            Environment.SetEnvironmentVariable("XDG_CACHE_HOME", xdg);
+
+            // What a pre-fix `compile --allow-partial` left at the cache key: the model with
+            // no EPContext node, plus its sidecar.
+            string digest = EpContextCache.ModelDigest(model);
+            string stale = EpContextCache.CompiledModelPath(
+                EpContextCache.CacheRoot(), ProviderId.Cpu.Value, OnnxRuntimeDiagnostics.GetRuntimeVersion(), digest, options: null);
+            Directory.CreateDirectory(Path.GetDirectoryName(stale)!);
+            File.Copy(model, stale);
+            File.WriteAllText(stale + ".json", "{}");
+
+            // A neighbouring entry for another model must survive.
+            string neighbour = Path.Combine(Path.GetDirectoryName(stale)!, new string('c', 64) + ".compiled.onnx");
+            File.WriteAllBytes(neighbour, [1, 2, 3]);
+
+            var (exitCode, _, _) = await Task.Run(() => CliTestHost.Run(
+                "compile", "--model", model, "--provider", "cpu", "--allow-partial", "--json"));
+
+            Assert.Equal(1, exitCode);
+            Assert.False(File.Exists(stale), "the stale passthrough artifact is still cached");
+            Assert.False(File.Exists(stale + ".json"), "the stale artifact's sidecar is still cached");
+            Assert.True(File.Exists(neighbour), "an unrelated cache entry was deleted");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("XDG_CACHE_HOME", before);
+            try { Directory.Delete(xdg, recursive: true); } catch { /* best effort */ }
         }
     }
 }

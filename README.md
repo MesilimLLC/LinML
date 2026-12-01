@@ -678,7 +678,7 @@ Steps run in order (optimize, then quantize) and the output is written atomicall
 
 ### Model Compilation (`linml compile`)
 
-Ahead-of-time compiles an ONNX model for a provider through the ONNX Runtime compile API, producing a self-contained artifact in the EP-context cache (`~/.cache/linml/ep-context/`). Once compiled, `linml run`/`bench`/`serve` automatically prefer the artifact for the exact (provider, plugin build, ORT version, model digest, provider options) key and skip the ahead-of-time (AOT) compile step at session creation. TensorRT-RTX still compiles its engine just in time when loading the artifact; setting `nv_runtime_cache_path` can reduce that cost on subsequent loads. A stale or incompatible artifact falls back to the original model.
+Ahead-of-time compiles an ONNX model for a provider through the ONNX Runtime compile API, producing a self-contained artifact in the EP-context cache (`~/.cache/linml/ep-context/`). Once compiled, `linml run`/`bench`/`serve` automatically prefer the artifact for the exact (provider, plugin build, ORT version, model digest, provider options) key and skip the ahead-of-time (AOT) compile step at session creation. TensorRT-RTX still compiles its engine just in time when loading the artifact; setting `nv_runtime_cache_path` can reduce that cost on subsequent loads. A stale or incompatible artifact falls back to the original model. Earlier versions also cached the output of a `--allow-partial` compile that compiled nothing; a cached file with no `EPContext` node is now ignored at session creation, and a later `linml compile` for the same model, provider and options removes it. To drop such files without recompiling, run `linml cache clear --provider <name> --yes`.
 
 ```bash
 linml compile --model model.onnx [options]
@@ -689,7 +689,7 @@ linml compile --model model.onnx [options]
 - `--output <path>`: Compiled artifact path (default: the cache-keyed location under `~/.cache/linml/ep-context/`).
 - `--ep-option key=value` or `--ep-option provider:key=value`: Provider-specific options (repeatable). Options join the artifact key, so artifacts compiled with different options do not collide.
 - `--ep-library name=path`: Register a dynamic plugin EP shared library (repeatable).
-- `--allow-partial`: Accept a partially compiled artifact — subgraphs the provider cannot compile stay on CPU fallback inside the artifact. A provider that compiles zero nodes still reports `unsupported` (the artifact is a passthrough copy).
+- `--allow-partial`: Accept a partially compiled artifact — subgraphs the provider cannot compile stay on CPU fallback inside the artifact. A provider that compiles zero nodes (no `EPContext` node in the output) reports `unsupported`, exits 1 and writes **no** artifact, exactly as without `--allow-partial`: there is nothing compiled to keep, and for the built-in TensorRT provider what ONNX Runtime writes in that case cannot even be loaded. The JSON row carries `success: false`, `unsupported: true`, `artifactBytes: 0` and a `detail` of `no nodes compiled; no artifact written`.
 - `--json`: Output results as JSON.
 
 Compilation support is provider-dependent: TensorRT-RTX compiles; CPU and CUDA do not implement the compile API and report as non-compiling EPs. Matrix mode isolates per-provider faults, so a missing plugin or absent hardware for one provider does not affect the others.
@@ -730,7 +730,7 @@ Steps run in order (optimize, then quantize) and the output is written atomicall
 
 ### Model Compilation (`linml compile`)
 
-Ahead-of-time compiles an ONNX model for a provider through the ONNX Runtime compile API, producing a self-contained artifact in the EP-context cache (`~/.cache/linml/ep-context/`). Once compiled, `linml run`/`bench`/`serve` automatically prefer the artifact for the exact (provider, plugin build, ORT version, model digest, provider options) key and skip the ahead-of-time (AOT) compile step at session creation. TensorRT-RTX still compiles its engine just in time when loading the artifact; setting `nv_runtime_cache_path` can reduce that cost on subsequent loads. A stale or incompatible artifact falls back to the original model.
+Ahead-of-time compiles an ONNX model for a provider through the ONNX Runtime compile API, producing a self-contained artifact in the EP-context cache (`~/.cache/linml/ep-context/`). Once compiled, `linml run`/`bench`/`serve` automatically prefer the artifact for the exact (provider, plugin build, ORT version, model digest, provider options) key and skip the ahead-of-time (AOT) compile step at session creation. TensorRT-RTX still compiles its engine just in time when loading the artifact; setting `nv_runtime_cache_path` can reduce that cost on subsequent loads. A stale or incompatible artifact falls back to the original model. Earlier versions also cached the output of a `--allow-partial` compile that compiled nothing; a cached file with no `EPContext` node is now ignored at session creation, and a later `linml compile` for the same model, provider and options removes it. To drop such files without recompiling, run `linml cache clear --provider <name> --yes`.
 
 ```bash
 linml compile --model model.onnx [options]
@@ -741,7 +741,7 @@ linml compile --model model.onnx [options]
 - `--output <path>`: Compiled artifact path (default: the cache-keyed location under `~/.cache/linml/ep-context/`).
 - `--ep-option key=value` or `--ep-option provider:key=value`: Provider-specific options (repeatable). Options join the artifact key, so artifacts compiled with different options do not collide.
 - `--ep-library name=path`: Register a dynamic plugin EP shared library (repeatable).
-- `--allow-partial`: Accept a partially compiled artifact — subgraphs the provider cannot compile stay on CPU fallback inside the artifact. A provider that compiles zero nodes still reports `unsupported` (the artifact is a passthrough copy).
+- `--allow-partial`: Accept a partially compiled artifact — subgraphs the provider cannot compile stay on CPU fallback inside the artifact. A provider that compiles zero nodes (no `EPContext` node in the output) reports `unsupported`, exits 1 and writes **no** artifact, exactly as without `--allow-partial`: there is nothing compiled to keep, and for the built-in TensorRT provider what ONNX Runtime writes in that case cannot even be loaded. The JSON row carries `success: false`, `unsupported: true`, `artifactBytes: 0` and a `detail` of `no nodes compiled; no artifact written`.
 - `--json`: Output results as JSON.
 
 Compilation support is provider-dependent: TensorRT-RTX compiles; CPU and CUDA do not implement the compile API and report as non-compiling EPs. Matrix mode isolates per-provider faults, so a missing plugin or absent hardware for one provider does not affect the others.

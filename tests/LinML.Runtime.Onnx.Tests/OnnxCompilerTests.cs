@@ -21,10 +21,12 @@ public sealed class OnnxCompilerTests
         Assert.Equal(expected, OnnxCompiler.IsKnownNonCompilingProvider(new ProviderId(provider)));
     }
 
-    // Pins the zero-node compile contract against the CPU EP,
-    // which has no compile API: strict mode must fail with the unsupported verdict and
-    // leave no artifact; partial mode must produce a passthrough artifact that still
-    // reports unsupported (no EPContext nodes), never a false compile success.
+    // Pins the zero-node compile contract against the CPU EP, which has no compile API:
+    // strict and partial mode must both fail with the unsupported verdict and leave no
+    // artifact. A partial compile that produced no EPContext node is not an artifact
+    // worth keeping: ORT writes it anyway, and for TensorRT it is not even loadable
+    // (it holds fused TRTKernel nodes that no runtime can resolve), so publishing it
+    // would make every later session creation reject it and silently fall back.
     private static string FixtureModel()
     {
         string model = Path.Combine(AppContext.BaseDirectory, "fixtures", "model.onnx");
@@ -52,24 +54,46 @@ public sealed class OnnxCompilerTests
     }
 
     [Fact]
-    public void Compile_Cpu_PartialMode_ProducesPassthroughArtifactStillUnsupported()
+    public void Compile_Cpu_PartialMode_NothingCompiled_PublishesNoArtifact()
     {
-        string output = Path.Combine(Path.GetTempPath(), $"linml-partial-{Guid.NewGuid():N}.onnx");
-        try
-        {
-            var outcome = OnnxCompiler.CompileForProvider(
-                FixtureModel(), ProviderId.Cpu, output, errorIfNoNodesCompiled: false);
+        using var dir = new TempDirectory();
+        string output = Path.Combine(dir.Path, "partial.onnx");
 
-            Assert.True(outcome.Success);
-            Assert.True(File.Exists(output));
-            Assert.True(outcome.ArtifactBytes > 0);
-            // Zero compiled nodes: the artifact is a passthrough copy, so the verdict
-            // stays unsupported rather than misreporting a compile success.
-            Assert.True(outcome.Unsupported);
-        }
-        finally
+        var outcome = OnnxCompiler.CompileForProvider(
+            FixtureModel(), ProviderId.Cpu, output, errorIfNoNodesCompiled: false);
+
+        // The same verdict as strict mode: nothing was compiled, so there is no artifact.
+        Assert.False(outcome.Success);
+        Assert.True(outcome.Unsupported);
+        Assert.Equal(0, outcome.ArtifactBytes);
+        Assert.False(string.IsNullOrWhiteSpace(outcome.ErrorMessage));
+        Assert.False(File.Exists(output), "a compile that produced no EPContext node must not publish an artifact");
+        Assert.Empty(Directory.GetFileSystemEntries(dir.Path));
+    }
+
+    [Fact]
+    public void Compile_Cpu_PartialMode_NothingCompiled_LeavesExistingOutputFileUntouched()
+    {
+        using var dir = new TempDirectory();
+        string output = Path.Combine(dir.Path, "existing.onnx");
+        byte[] existing = [1, 2, 3, 4, 5];
+        File.WriteAllBytes(output, existing);
+
+        var outcome = OnnxCompiler.CompileForProvider(
+            FixtureModel(), ProviderId.Cpu, output, errorIfNoNodesCompiled: false);
+
+        Assert.False(outcome.Success);
+        Assert.Equal(existing, File.ReadAllBytes(output));
+        Assert.Single(Directory.GetFileSystemEntries(dir.Path));
+    }
+
+    private sealed class TempDirectory : IDisposable
+    {
+        public string Path { get; } = Directory.CreateTempSubdirectory("linml-compiler-test-").FullName;
+
+        public void Dispose()
         {
-            if (File.Exists(output)) File.Delete(output);
+            try { Directory.Delete(Path, recursive: true); } catch (IOException) { }
         }
     }
 
@@ -89,7 +113,8 @@ public sealed class OnnxCompilerTests
         Assert.True(OnnxCompiler.ContainsEpContextOperator(model));
     }
 
-    private static byte[] CreateModel(string operatorType)
+    /// <summary>A minimal ModelProto whose single node has <paramref name="operatorType"/> as its op_type.</summary>
+    internal static byte[] CreateModel(string operatorType)
     {
         byte[] node = Concat(
             StringField(1, "EPContext"), // tensor input name

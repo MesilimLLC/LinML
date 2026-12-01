@@ -96,7 +96,27 @@ public sealed class OnnxSessionFactory : IInferenceSessionFactory
         }
     }
 
-    private static string? TryFindCompiledArtifact(
+    /// <summary>
+    /// The cached artifact at <paramref name="path"/> when it is worth loading, otherwise null.
+    /// An artifact with no EPContext node compiled nothing: earlier versions cached one for
+    /// <c>compile --allow-partial</c>, and the built-in TensorRT EP's cannot be loaded at all,
+    /// so every session would reject it and fall back. It is ignored, not deleted; deleting
+    /// is for <c>linml compile</c> (which owns the key) and <c>linml cache</c>.
+    /// </summary>
+    internal string? UsableArtifact(string path)
+    {
+        if (!OnnxCompiler.IsPassthroughArtifact(path))
+        {
+            return path;
+        }
+
+        _logger.LogInformation(
+            "Ignoring cached artifact {Artifact}: it contains no EPContext node, so nothing was compiled into it; loading the original model",
+            path);
+        return null;
+    }
+
+    private string? TryFindCompiledArtifact(
         ModelIdentity model,
         ProviderId provider,
         IReadOnlyDictionary<string, string>? options,
@@ -116,7 +136,7 @@ public sealed class OnnxSessionFactory : IInferenceSessionFactory
                 LinML.Catalog.EpContextCache.ModelDigest(model.Path),
                 options,
                 LinML.Catalog.EpContextCache.PluginBuildDigest(provider.Value, epLibraries));
-            return File.Exists(path) ? path : null;
+            return File.Exists(path) ? UsableArtifact(path) : null;
         }
         catch (Exception)
         {

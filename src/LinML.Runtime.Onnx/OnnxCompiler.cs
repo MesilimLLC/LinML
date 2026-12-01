@@ -14,12 +14,20 @@ namespace LinML.Runtime.Onnx;
 /// </summary>
 public static class OnnxCompiler
 {
+    /// <summary>
+    /// <see cref="Success"/> means an artifact containing at least one EPContext node was
+    /// published. <see cref="NothingCompiled"/> is a compile that was allowed to be partial
+    /// finishing without error but producing no EPContext node: no artifact was written and
+    /// the outcome is <see cref="Unsupported"/> (strict mode reports the same situation as
+    /// a thrown compile failure instead).
+    /// </summary>
     public sealed record CompileOutcome(
         bool Success,
         string? ErrorMessage,
         TimeSpan Duration,
         long ArtifactBytes,
-        bool Unsupported = false);
+        bool Unsupported = false,
+        bool NothingCompiled = false);
 
     /// <summary>
     /// Compiles <paramref name="modelPath"/> for <paramref name="provider"/> into a
@@ -69,22 +77,36 @@ public static class OnnxCompiler
             }
 
             compileOptions.CompileModel();
-            // With partial compile allowed, ORT does not throw when an EP compiles
-            // zero nodes; it writes a passthrough artifact instead. Such an artifact
-            // contains no EPContext ops. Inspect node op_type fields to keep unrelated
-            // model text from changing the provider capability verdict.
-            bool unsupported = false;
+            // With partial compile allowed, ORT does not throw when an EP compiles zero
+            // nodes; it still writes a file, and a file with no EPContext node is not a
+            // compiled artifact. Do not publish it: the cache would hand it to every later
+            // session, which may not even be able to load it (the built-in TensorRT EP
+            // writes fused TRTKernel nodes that no runtime can resolve) and would silently
+            // fall back to the original model each time. Report what strict mode reports.
+            // Inspect node op_type fields so unrelated model text cannot change the verdict.
             if (!errorIfNoNodesCompiled)
             {
-                using var compiledModel = File.OpenRead(tempPath);
-                unsupported = !ContainsEpContextOperator(compiledModel);
+                bool compiledSomething;
+                using (var compiledModel = File.OpenRead(tempPath))
+                {
+                    compiledSomething = ContainsEpContextOperator(compiledModel);
+                }
+
+                if (!compiledSomething)
+                {
+                    TryDelete(tempPath);
+                    CudaStickyError.Clear();
+                    return new CompileOutcome(
+                        false, NoArtifactMessage, System.Diagnostics.Stopwatch.GetElapsedTime(start), 0,
+                        Unsupported: true, NothingCompiled: true);
+                }
             }
 
             File.Move(tempPath, outputPath, overwrite: true);
             CudaStickyError.Clear();
 
             long bytes = File.Exists(outputPath) ? new FileInfo(outputPath).Length : 0;
-            return new CompileOutcome(true, null, System.Diagnostics.Stopwatch.GetElapsedTime(start), bytes, unsupported);
+            return new CompileOutcome(true, null, System.Diagnostics.Stopwatch.GetElapsedTime(start), bytes);
         }
         catch (Exception ex)
         {
@@ -102,6 +124,9 @@ public static class OnnxCompiler
         }
     }
 
+    /// <summary>Detail reported when a partial-allowed compile produced no EPContext node.</summary>
+    public const string NoArtifactMessage = "no nodes compiled; no artifact written";
+
     internal static bool IsKnownNonCompilingProvider(ProviderId provider) =>
         provider.Value is "CPUExecutionProvider" or "CUDAExecutionProvider" or "TensorrtExecutionProvider";
 
@@ -110,6 +135,25 @@ public static class OnnxCompiler
     {
         var model = OnnxProtobufReader.Parse(modelStream);
         return model.Operators.Contains("EPContext", StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// True when <paramref name="path"/> is an ONNX model with no EPContext node: a cached
+    /// "compiled" artifact that compiled nothing, as earlier versions published for
+    /// <c>--allow-partial</c>. False when it holds one, and also when the file cannot be
+    /// read or parsed, because nothing can then be concluded about it (ORT decides).
+    /// </summary>
+    public static bool IsPassthroughArtifact(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return !ContainsEpContextOperator(stream);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private static void TryDelete(string path)
