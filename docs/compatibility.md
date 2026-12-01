@@ -220,12 +220,12 @@ artifact `linml compile` produces) has not been exercised on any platform.
 
 | Suite | Tests | Status |
 |-------|-------|--------|
-| Policy | 23 | ✅ green |
-| Runtime.Onnx | 26 | ✅ green |
-| Catalog | 33 | ✅ green (incl. script/catalog pin agreement) |
+| Policy | 25 | ✅ green |
+| Runtime.Onnx | 43 | ✅ green |
+| Catalog | 164 | ✅ green (incl. script/catalog pin agreement and `TensorRtDefaults`) |
 | Integration | 20 | ✅ green (CPU/CUDA/TRT/TRT-RTX/OpenVINO/MIGraphX where hardware allows; honest skips elsewhere) |
-| CLI | 111 | ✅ green (incl. Python-bindings, catalog, and serve tests; +4 `TRT_RTX_CUSTOM_EP` resolution tests) |
-| **Total** | **213** | ✅ green with GPU env and with `CUDA_VISIBLE_DEVICES=''` |
+| CLI | 232 | ✅ green (incl. Python-bindings, catalog, and serve tests; +4 `TRT_RTX_CUSTOM_EP` resolution tests) |
+| **Total** | **484** | ✅ green (counts from the 2026-12-01 run of this branch; GPU and `CUDA_VISIBLE_DEVICES=''` variants not re-run for these counts) |
 
 | Integration area | CPU | CUDA | Status |
 |------------------|-----|------|--------|
