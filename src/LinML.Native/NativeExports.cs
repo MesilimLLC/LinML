@@ -201,19 +201,11 @@ public static class NativeExports
         out IReadOnlyDictionary<string, string>? epLibraries,
         out string? error)
     {
-        epLibraries = null;
-        error = null;
         // Parsing registers nothing: an inherited mapping registered ahead of resolution
         // would block a different path that resolution picks (e.g. TRT_RTX_CUSTOM_EP).
-        IReadOnlyDictionary<string, string> inherited;
-        try
+        if (!TryParseInheritedEpLibraries(out IReadOnlyDictionary<string, string> inherited, out error))
         {
-            inherited = ProviderArgs.ParseEpLibraries(Array.Empty<string>());
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            // Bad configuration must not escape the unmanaged entry point.
-            error = $"invalid EP library configuration: {ex.Message}";
+            epLibraries = null;
             return false;
         }
 
@@ -231,11 +223,40 @@ public static class NativeExports
         {
             if (requireProvider)
             {
+                epLibraries = null;
                 error = $"Required provider '{providerName ?? "unknown"}' unavailable: {ex.Message}";
                 return false;
             }
         }
 
+        return TryRegisterInheritedEpLibraries(inherited, out epLibraries, out error);
+    }
+
+    private static bool TryParseInheritedEpLibraries(
+        out IReadOnlyDictionary<string, string> inherited,
+        out string? error)
+    {
+        error = null;
+        try
+        {
+            inherited = ProviderArgs.ParseEpLibraries(Array.Empty<string>());
+            return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Bad configuration must not escape the unmanaged entry point.
+            inherited = new Dictionary<string, string>();
+            error = $"invalid EP library configuration: {ex.Message}";
+            return false;
+        }
+    }
+
+    private static bool TryRegisterInheritedEpLibraries(
+        IReadOnlyDictionary<string, string> inherited,
+        out IReadOnlyDictionary<string, string>? epLibraries,
+        out string? error)
+    {
+        error = null;
         try
         {
             epLibraries = ProviderArgs.RegisterEpLibraries(inherited, Array.Empty<string>());
@@ -243,6 +264,7 @@ public static class NativeExports
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            epLibraries = null;
             error = $"failed to register EP libraries: {ex.Message}";
             return false;
         }
