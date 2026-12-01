@@ -159,14 +159,45 @@ def test_provider_that_claimed_no_nodes_is_unsupported_not_a_host_skip():
 
 
 def test_run_maps_exit_codes_to_statuses():
-    assert zoo.interpret_run(_res(3, stderr="Error: not available"))[0] == "skip"
-    assert zoo.interpret_run(_res(3, stderr="Error: Provider selection failed: QNN is for arm64"))[0] == "skip"
-    assert zoo.interpret_run(_res(3, stderr="Error: ... registered with ORT but exposes no EP devices"))[0] == "skip"
-    # exit 3 alone is a model-specific session failure, not a host skip
-    assert zoo.interpret_run(_res(3, stderr="Error: Required provider 'X' unavailable: invalid graph"))[0] == "fail"
+    # Host skips: LinML's own error line says the provider cannot run on this host (lines as observed).
+    qnn = ("Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; "
+           "this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only.")
+    ov = ("Error: Provider selection failed: Provider 'OpenVINOExecutionProvider' failed readiness at phase Load: "
+          "Provider 'OpenVINOExecutionProvider' is registered with ORT but exposes no EP devices on this host.")
+    assert zoo.interpret_run(_res(3, stderr=qnn))[0] == "skip"
+    assert zoo.interpret_run(_res(3, stderr=ov))[0] == "skip"
     assert zoo.interpret_run(_res(1, stderr="Error: boom"))[0] == "fail"
     assert zoo.interpret_run(_res(-11))[0] == "crash"
     assert zoo.interpret_run(_res(None, timed_out=True))[0] == "timeout"
+
+
+def test_model_specific_failure_quoting_skip_words_is_a_failure_not_a_host_skip():
+    # Exit 3 plus forwarded exception text that happens to contain 'not available' must be triaged.
+    stderr = ("Error: Required provider 'TensorrtExecutionProvider' unavailable: [ErrorCode:Fail] Exception during "
+              "initialization: TensorRT input: /x has no shape specified; a dependency is not available and "
+              "failed to register its kernel.")
+    assert zoo.interpret_run(_res(3, stderr=stderr))[0] == "fail"
+
+
+def test_host_skip_reads_only_linml_error_line():
+    # An ORT log line that mentions 'on this host' is not LinML's verdict.
+    stderr = "[W:onnxruntime] device lookup on this host returned nothing\nError: kernel launch failed"
+    assert zoo.host_skip(stderr) is False
+
+
+def test_launch_failure_is_a_harness_error_not_a_skip():
+    res = _res(None)
+    res["launchError"] = "No such file or directory"
+    assert zoo.interpret_run(res)[0] == "harness-error"
+    assert zoo.interpret_compile(res)[0] == "harness-error"
+
+
+def test_real_claimed_no_nodes_message_is_unsupported():
+    # Verbatim stderr from the 2026-12-01 GPU run (quantized MiniLM on trt-rtx, --require-provider).
+    stderr = ("Error: Required provider 'NvTensorRTRTXExecutionProvider' cannot run this model: Provider "
+              "'NvTensorRTRTXExecutionProvider' accepted the session but claimed none of the model's nodes; "
+              "all 458 would run on CPUExecutionProvider. The provider does not support this model's operators.")
+    assert zoo.interpret_run(_res(3, stderr=stderr))[0] == "unsupported"
 
 
 # ------------------------------------------------------------------ freeze
@@ -364,7 +395,18 @@ def test_matrix_anchors_relative_paths(tmp_path, monkeypatch):
     m = zoo.Matrix("./bin/linml", Path("results"), Path("store"), 1, True, False)
     assert m.out.is_absolute() and m.store.is_absolute()
     assert Path(m.linml).is_absolute()
-    assert zoo.Matrix("linml", Path("r"), Path("s"), 1, True, False).linml == "linml"  # PATH lookup kept
+
+
+def test_bare_cli_name_is_resolved_on_path_up_front(tmp_path, monkeypatch):
+    fake = tmp_path / "bin" / "linml"
+    monkeypatch.setattr(zoo.shutil, "which", lambda name: str(fake) if name == "linml" else None)
+    assert Path(zoo.resolve_executable("linml")) == fake.resolve()
+
+
+def test_missing_bare_cli_name_is_an_error_not_a_skip(monkeypatch):
+    monkeypatch.setattr(zoo.shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit, match="cannot find 'linml'"):
+        zoo.resolve_executable("linml")
 
 
 def test_diverging_repetitions_make_the_cell_flaky(tmp_path, monkeypatch):
@@ -373,7 +415,7 @@ def test_diverging_repetitions_make_the_cell_flaky(tmp_path, monkeypatch):
                            "nodePlacements": [{"nodeName": "n", "provider": provider}]})
     outputs = iter([doc("CUDAExecutionProvider"), doc("CPUExecutionProvider")])
     monkeypatch.setattr(zoo, "run_cli", lambda *a, **k: _res(stdout=next(outputs)))
-    m = zoo.Matrix("linml", tmp_path, tmp_path, repetitions=2, rehearsal=True, keep_profiles=False)
+    m = zoo.Matrix(str(tmp_path / "linml"), tmp_path, tmp_path, repetitions=2, rehearsal=True, keep_profiles=False)
     status, verdict, runs = m.repeated_run(["run"], {}, 5, tmp_path)
     assert status == "flaky" and len(runs) == 2
     assert len(verdict["repetitionVerdicts"]) == 2
@@ -392,6 +434,24 @@ def test_measured_results_are_gated_only_with_their_frozen_thresholds(tmp_path):
         zoo.thresholds_for(out)
     zoo.write_json_atomic(out / "env.json", {"rehearsal": True})
     assert zoo.thresholds_for(out)["gates"]  # rehearsal re-gating stays unrestricted
+
+
+def test_results_without_env_json_are_refused(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    with pytest.raises(ValueError, match="env.json is missing"):
+        zoo.thresholds_for(out)
+    zoo.write_json_atomic(out / "env.json", {"rehearsal": "yes"})
+    with pytest.raises(ValueError, match="boolean 'rehearsal'"):
+        zoo.thresholds_for(out)
+
+
+def test_selected_provider_with_only_other_provider_kernels_is_nominal():
+    # Selected TensorRT, but every profiled kernel ran on CUDA: TensorRT ran nothing.
+    cell = {"verdict": {"placements": {"CUDAExecutionProvider": 340}, "placementObservable": True}}
+    assert zoo.nominal_only(cell, "TensorrtExecutionProvider") is True
+    assert zoo.nominal_only(cell, "CUDAExecutionProvider") is False
+    assert zoo.nominal_only({"verdict": {"placements": {}}}, "TensorrtExecutionProvider") is False
 
 
 @POSIX

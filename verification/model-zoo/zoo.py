@@ -62,15 +62,18 @@ SUPPORTED_DTYPES = {"float32", "float16", "int64", "int32"}
 # selection failed", a registered EP that exposes no devices). Exit code 3 alone is not a
 # skip: LinML also returns it when an installed provider fails to build a session for this
 # particular model, which is a real compatibility failure that must be triaged.
-SKIP_MARKERS = ("not available", "not applicable", "not vendored", "failed to register",
-                "provider selection failed", "exposes no ep devices")
+# Host-inapplicability is stated only in LinML's own error line, e.g. "... is not applicable on
+# this host", "... exposes no EP devices on this host", "Failed to register EP plugin library".
+# Forwarded exception text is never scanned: a model-specific failure can quote words such as
+# "not available", and that must stay a failure to triage.
+HOST_SKIP_MARKERS = ("on this host", "not vendored", "failed to register ep plugin library")
 
 # Short bound for `linml cache list`: a metadata scan, never worth a model-sized timeout.
 CACHE_PROBE_TIMEOUT = 60.0
 
-# LinML's message when a provider is present but its capability check claimed none of the
-# model's nodes. That is a property of (provider, model), not of the host, so it must not
-# become a host skip.
+# Emitted by LinML's run path (EpGraphAssignment.cs, ProviderClaimedNoNodesException) when a
+# provider accepts the session but claims none of the model's nodes. That is a property of
+# (provider, model), not of the host, so it is `unsupported`, never a host skip.
 CLAIMED_NO_NODES_MARKER = "claimed none of the model's nodes"
 
 PROVIDER_LEGS = ("run-cold", "compile-strict", "compile-partial", "run-warm")
@@ -280,9 +283,18 @@ def error_reason(res: dict[str, Any]) -> str:
     return lines[-1] if lines else f"exit {res['exitCode']}, no stderr"
 
 
-def has_skip_marker(text: str) -> bool:
+def _has_host_marker(text: str) -> bool:
     low = text.lower()
-    return any(m in low for m in SKIP_MARKERS)
+    return any(m in low for m in HOST_SKIP_MARKERS)
+
+
+def host_skip(text: str) -> bool:
+    """True only when LinML's error line (the first line starting 'Error:') says the provider
+    cannot run on this host. With no such line, the answer is no."""
+    for line in text.splitlines():
+        if line.startswith("Error:"):
+            return _has_host_marker(line)
+    return False
 
 
 # ---------------------------------------------------------------- inputs
@@ -419,11 +431,14 @@ def interpret_run(res: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         except ValueError:
             return "fail", {"reason": "exit 0 but no InferenceResult JSON"}
         return "pass", run_verdict(doc, res["stderr"])
+    if res.get("launchError"):
+        # The CLI never ran: a harness problem, not a provider verdict.
+        return "harness-error", {"reason": f"could not launch linml: {res['launchError']}"}
     verdict = {"reason": error_reason(res)}
     if CLAIMED_NO_NODES_MARKER in res["stderr"]:
         verdict["claimedNoNodes"] = True
         return "unsupported", verdict
-    if has_skip_marker(res["stderr"]) or res.get("launchError"):
+    if host_skip(res["stderr"]):
         return "skip", verdict
     return "fail", verdict
 
@@ -437,8 +452,10 @@ def interpret_compile(res: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         rows = parse_json_stdout(res["stdout"])
         row = rows[0]
     except (ValueError, IndexError, KeyError, TypeError):
+        if res.get("launchError"):
+            return "harness-error", {"outcome": "harness-error", "reason": f"could not launch linml: {res['launchError']}"}
         reason = error_reason(res)
-        status = "skip" if has_skip_marker(res["stderr"]) or res.get("launchError") else "fail"
+        status = "skip" if host_skip(res["stderr"]) else "fail"
         return status, {"outcome": status, "reason": reason}
     success, unsupported = bool(row.get("success")), bool(row.get("unsupported"))
     # Three outcomes, not two: success+unsupported is a passthrough artifact with no
@@ -451,7 +468,7 @@ def interpret_compile(res: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         outcome, status = "unsupported", "unsupported"
     else:
         outcome = "failed"
-        status = "skip" if has_skip_marker(row.get("detail") or "") else "fail"
+        status = "skip" if _has_host_marker(row.get("detail") or "") else "fail"
     return status, {"outcome": outcome, "success": success, "unsupported": unsupported,
                     "detail": row.get("detail"), "artifactBytes": row.get("artifactBytes"),
                     "durationMs": row.get("durationMs")}
@@ -526,8 +543,17 @@ def _gate_signature(verdict: dict[str, Any]) -> tuple:
 
 
 def resolve_executable(linml: str) -> str:
-    """Anchor a path-qualified executable; leave a bare name for PATH lookup."""
-    return str(Path(linml).resolve()) if os.sep in linml or (os.altsep and os.altsep in linml) else linml
+    """
+    Absolute path of the CLI, resolved in the launch directory. Every child runs from its own
+    work directory, so a bare name left for PATH lookup could resolve differently (or not at all)
+    there. A name that is not on PATH is an error here, never a per-cell skip.
+    """
+    if os.sep in linml or (os.altsep and os.altsep in linml):
+        return str(Path(linml).resolve())
+    found = shutil.which(linml)
+    if found is None:
+        raise SystemExit(f"cannot find '{linml}' on PATH; pass --linml <path>")
+    return str(Path(found).resolve())
 
 
 class Matrix:
@@ -744,9 +770,10 @@ def placement_observable(c: dict[str, Any] | None) -> bool:
 
 
 def nominal_only(c: dict[str, Any] | None, ep: str) -> bool:
-    """Selected in name only: the profile shows kernels, none of them on the selected EP."""
+    """Selected in name only: the profile shows kernels, and none ran on the selected EP.
+    Kernels on some other provider (CUDA, say) do not rescue a TensorRT selection."""
     placements = _verdict(c).get("placements", {})
-    return placement_observable(c) and placements.get(ep, 0) == 0 and placements.get(CPU_EP, 0) > 0
+    return placement_observable(c) and placements.get(ep, 0) == 0
 
 
 class GateEvaluator:
@@ -1044,8 +1071,12 @@ def thresholds_for(out: Path) -> dict[str, Any]:
     may be re-gated against the current thresholds freely.
     """
     env_path = out / "env.json"
-    env = load_json(env_path) if env_path.exists() else {}
-    if env.get("rehearsal", True):
+    if not env_path.exists():
+        raise ValueError("env.json is missing, so the results cannot be classified as rehearsal or measured")
+    env = load_json(env_path)
+    if not isinstance(env.get("rehearsal"), bool):
+        raise ValueError("env.json has no boolean 'rehearsal' field")
+    if env["rehearsal"]:
         return load_json(THRESHOLDS_PATH)
     snapshot = out / "thresholds.json"
     frozen = (env.get("freeze") or {}).get("hashes", {}).get("thresholds.json")
