@@ -18,8 +18,11 @@ public static class OnnxCompiler
     /// <see cref="Success"/> means an artifact containing at least one EPContext node was
     /// published. <see cref="NothingCompiled"/> is a compile that was allowed to be partial
     /// finishing without error but producing no EPContext node: no artifact was written and
-    /// the outcome is <see cref="Unsupported"/> (strict mode reports the same situation as
-    /// a thrown compile failure instead).
+    /// the outcome is a failure flagged <see cref="Unsupported"/>. Strict mode reports the
+    /// same situation as a thrown compile failure; for the built-in cpu, cuda and trt
+    /// providers that carries the same <see cref="Unsupported"/> flag, but for a plugin EP
+    /// it does not (zero nodes there may only mean the EP claimed none from this model),
+    /// whereas this partial path has always flagged <see cref="Unsupported"/> and still does.
     /// </summary>
     public sealed record CompileOutcome(
         bool Success,
@@ -82,7 +85,8 @@ public static class OnnxCompiler
             // compiled artifact. Do not publish it: the cache would hand it to every later
             // session, which may not even be able to load it (the built-in TensorRT EP
             // writes fused TRTKernel nodes that no runtime can resolve) and would silently
-            // fall back to the original model each time. Report what strict mode reports.
+            // fall back to the original model each time. Report a failed, unsupported compile
+            // (see CompileOutcome for how that differs from strict mode on plugin EPs).
             // Inspect node op_type fields so unrelated model text cannot change the verdict.
             if (!errorIfNoNodesCompiled)
             {
@@ -130,10 +134,14 @@ public static class OnnxCompiler
     internal static bool IsKnownNonCompilingProvider(ProviderId provider) =>
         provider.Value is "CPUExecutionProvider" or "CUDAExecutionProvider" or "TensorrtExecutionProvider";
 
-    /// <summary>Checks parsed node operator types for <c>EPContext</c>.</summary>
+    /// <summary>
+    /// Checks parsed node operator types for <c>EPContext</c>, in the main graph and in
+    /// control-flow subgraphs: ORT partitions those too, so a compiled partition can sit
+    /// inside an <c>If</c>/<c>Loop</c> body.
+    /// </summary>
     internal static bool ContainsEpContextOperator(Stream modelStream)
     {
-        var model = OnnxProtobufReader.Parse(modelStream);
+        var model = OnnxProtobufReader.Parse(modelStream, includeSubgraphs: true);
         return model.Operators.Contains("EPContext", StringComparer.Ordinal);
     }
 

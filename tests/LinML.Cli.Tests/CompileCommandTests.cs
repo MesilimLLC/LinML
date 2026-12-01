@@ -94,8 +94,38 @@ public class CompileCommandTests
 /// Runs in the WslProbe collection because XDG_CACHE_HOME is redirected process-wide.
 /// </summary>
 [Collection("WslProbe")]
-public class CompileStaleArtifactTests
+public sealed class CompileStaleArtifactTests : IDisposable
 {
+    private readonly string _xdg = Path.Combine(Path.GetTempPath(), "linml-compile-stale-" + Guid.NewGuid().ToString("N"));
+    private readonly string? _xdgBefore = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+
+    public CompileStaleArtifactTests()
+    {
+        Directory.CreateDirectory(_xdg);
+        Environment.SetEnvironmentVariable("XDG_CACHE_HOME", _xdg);
+    }
+
+    public void Dispose()
+    {
+        Environment.SetEnvironmentVariable("XDG_CACHE_HOME", _xdgBefore);
+        try { Directory.Delete(_xdg, recursive: true); } catch { /* best effort */ }
+    }
+
+    /// <summary>
+    /// What a pre-fix `compile --allow-partial` left at the cpu cache key: the model with
+    /// no EPContext node, plus its sidecar.
+    /// </summary>
+    private static string SeedStaleArtifact(string model)
+    {
+        string stale = EpContextCache.CompiledModelPath(
+            EpContextCache.CacheRoot(), ProviderId.Cpu.Value, OnnxRuntimeDiagnostics.GetRuntimeVersion(),
+            EpContextCache.ModelDigest(model), options: null);
+        Directory.CreateDirectory(Path.GetDirectoryName(stale)!);
+        File.Copy(model, stale);
+        File.WriteAllText(stale + ".json", "{}");
+        return stale;
+    }
+
     [Fact]
     public async Task Compile_CpuAllowPartial_NothingCompiled_RemovesStalePassthroughArtifactAtItsKey()
     {
@@ -105,38 +135,60 @@ public class CompileStaleArtifactTests
             return;
         }
 
-        string xdg = Path.Combine(Path.GetTempPath(), "linml-compile-stale-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(xdg);
-        string? before = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
-        try
+        string stale = SeedStaleArtifact(model);
+
+        // A neighbouring entry for another model must survive.
+        string neighbour = Path.Combine(Path.GetDirectoryName(stale)!, new string('c', 64) + ".compiled.onnx");
+        File.WriteAllBytes(neighbour, [1, 2, 3]);
+
+        var (exitCode, _, _) = await Task.Run(() => CliTestHost.Run(
+            "compile", "--model", model, "--provider", "cpu", "--allow-partial", "--json"));
+
+        Assert.Equal(1, exitCode);
+        Assert.False(File.Exists(stale), "the stale passthrough artifact is still cached");
+        Assert.False(File.Exists(stale + ".json"), "the stale artifact's sidecar is still cached");
+        Assert.True(File.Exists(neighbour), "an unrelated cache entry was deleted");
+    }
+
+    // Only the mode that used to write these files cleans them up: a strict compile is a
+    // capability check, and the session factory already ignores the stale file.
+    [Fact]
+    public async Task Compile_CpuStrict_LeavesStalePassthroughArtifactInPlace()
+    {
+        string model = CliTestHost.Fixture("model.onnx");
+        if (!File.Exists(model))
         {
-            Environment.SetEnvironmentVariable("XDG_CACHE_HOME", xdg);
-
-            // What a pre-fix `compile --allow-partial` left at the cache key: the model with
-            // no EPContext node, plus its sidecar.
-            string digest = EpContextCache.ModelDigest(model);
-            string stale = EpContextCache.CompiledModelPath(
-                EpContextCache.CacheRoot(), ProviderId.Cpu.Value, OnnxRuntimeDiagnostics.GetRuntimeVersion(), digest, options: null);
-            Directory.CreateDirectory(Path.GetDirectoryName(stale)!);
-            File.Copy(model, stale);
-            File.WriteAllText(stale + ".json", "{}");
-
-            // A neighbouring entry for another model must survive.
-            string neighbour = Path.Combine(Path.GetDirectoryName(stale)!, new string('c', 64) + ".compiled.onnx");
-            File.WriteAllBytes(neighbour, [1, 2, 3]);
-
-            var (exitCode, _, _) = await Task.Run(() => CliTestHost.Run(
-                "compile", "--model", model, "--provider", "cpu", "--allow-partial", "--json"));
-
-            Assert.Equal(1, exitCode);
-            Assert.False(File.Exists(stale), "the stale passthrough artifact is still cached");
-            Assert.False(File.Exists(stale + ".json"), "the stale artifact's sidecar is still cached");
-            Assert.True(File.Exists(neighbour), "an unrelated cache entry was deleted");
+            return;
         }
-        finally
+
+        string stale = SeedStaleArtifact(model);
+
+        var (exitCode, _, _) = await Task.Run(() => CliTestHost.Run(
+            "compile", "--model", model, "--provider", "cpu", "--json"));
+
+        Assert.Equal(1, exitCode);
+        Assert.True(File.Exists(stale), "a strict compile removed a cached artifact");
+        Assert.True(File.Exists(stale + ".json"), "a strict compile removed a cached sidecar");
+    }
+
+    // An explicit --output means the cache key is not in play at all.
+    [Fact]
+    public async Task Compile_CpuAllowPartial_WithOutput_LeavesCachedArtifactInPlace()
+    {
+        string model = CliTestHost.Fixture("model.onnx");
+        if (!File.Exists(model))
         {
-            Environment.SetEnvironmentVariable("XDG_CACHE_HOME", before);
-            try { Directory.Delete(xdg, recursive: true); } catch { /* best effort */ }
+            return;
         }
+
+        string stale = SeedStaleArtifact(model);
+        string output = Path.Combine(_xdg, "explicit.onnx");
+
+        var (exitCode, _, _) = await Task.Run(() => CliTestHost.Run(
+            "compile", "--model", model, "--provider", "cpu", "--allow-partial", "--output", output, "--json"));
+
+        Assert.Equal(1, exitCode);
+        Assert.False(File.Exists(output));
+        Assert.True(File.Exists(stale), "compile with --output removed a cached artifact");
     }
 }

@@ -62,7 +62,7 @@ public sealed class OnnxCompilerTests
         var outcome = OnnxCompiler.CompileForProvider(
             FixtureModel(), ProviderId.Cpu, output, errorIfNoNodesCompiled: false);
 
-        // The same verdict as strict mode: nothing was compiled, so there is no artifact.
+        // The verdict strict mode gives for the CPU EP: nothing was compiled, so no artifact.
         Assert.False(outcome.Success);
         Assert.True(outcome.Unsupported);
         Assert.Equal(0, outcome.ArtifactBytes);
@@ -111,6 +111,69 @@ public sealed class OnnxCompilerTests
         using var model = new MemoryStream(CreateModel("EPContext"));
 
         Assert.True(OnnxCompiler.ContainsEpContextOperator(model));
+    }
+
+    // ORT partitions control-flow subgraphs too, so a compiled partition can sit in an
+    // If/Loop branch instead of the main graph. The artifact check must see those nodes,
+    // or a real artifact would be classified as a passthrough and discarded.
+    [Fact]
+    public void ContainsEpContextOperator_FindsEpContextNodeInsideSubgraph()
+    {
+        using var model = new MemoryStream(CreateModelWithSubgraphNode("EPContext"));
+
+        Assert.True(OnnxCompiler.ContainsEpContextOperator(model));
+    }
+
+    [Fact]
+    public void ContainsEpContextOperator_IgnoresOtherSubgraphNodes()
+    {
+        using var model = new MemoryStream(CreateModelWithSubgraphNode("Identity"));
+
+        Assert.False(OnnxCompiler.ContainsEpContextOperator(model));
+    }
+
+    [Fact]
+    public void ContainsEpContextOperator_StopsDescendingAtAPathologicalNestingDepth()
+    {
+        using var model = new MemoryStream(CreateModelWithNestedSubgraphs("EPContext", depth: 5000));
+
+        // No stack overflow and no exception; a node that deep is simply not looked for.
+        Assert.False(OnnxCompiler.ContainsEpContextOperator(model));
+    }
+
+    // The model inspector and the TensorRT compatibility analyzer read Parse() output;
+    // looking inside subgraphs is opt-in for the artifact check, not a change to them.
+    [Fact]
+    public void Parse_ReportsOnlyMainGraphNodesByDefault()
+    {
+        using var model = new MemoryStream(CreateModelWithSubgraphNode("EPContext"));
+
+        var parsed = OnnxProtobufReader.Parse(model);
+
+        Assert.Equal(1, parsed.NodeCount);
+        Assert.Equal(["If"], parsed.Operators);
+    }
+
+    /// <summary>A main-graph <c>If</c> node whose <c>then_branch</c> subgraph holds one node of <paramref name="operatorType"/>.</summary>
+    private static byte[] CreateModelWithSubgraphNode(string operatorType) =>
+        CreateModelWithNestedSubgraphs(operatorType, depth: 1);
+
+    /// <summary><paramref name="depth"/> nested <c>If</c> subgraphs, the innermost holding one <paramref name="operatorType"/> node.</summary>
+    private static byte[] CreateModelWithNestedSubgraphs(string operatorType, int depth)
+    {
+        byte[] graph = Concat(LengthDelimitedField(1, StringField(4, operatorType)));
+        for (int level = 0; level < depth; level++)
+        {
+            byte[] attribute = Concat(
+                StringField(1, "then_branch"),      // AttributeProto.name
+                LengthDelimitedField(6, graph));    // AttributeProto.g
+            byte[] ifNode = Concat(
+                StringField(4, "If"),
+                LengthDelimitedField(5, attribute)); // NodeProto.attribute
+            graph = Concat(LengthDelimitedField(1, ifNode));
+        }
+
+        return Concat(LengthDelimitedField(7, graph));
     }
 
     /// <summary>A minimal ModelProto whose single node has <paramref name="operatorType"/> as its op_type.</summary>

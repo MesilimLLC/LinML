@@ -23,8 +23,22 @@ internal static class OnnxProtobufReader
         public List<string> Operators { get; init; } = [];
     }
 
-    public static ParsedProto Parse(Stream stream)
+    /// <summary>
+    /// How many levels of control-flow subgraph (an <c>If</c>/<c>Loop</c>/<c>Scan</c> body held
+    /// in a node attribute) are searched when subgraphs are included. Real models nest a few
+    /// levels at most; the cap only bounds recursion on malformed input.
+    /// </summary>
+    internal const int MaxSubgraphDepth = 32;
+
+    /// <summary>
+    /// Parses the model header and main graph. With <paramref name="includeSubgraphs"/>,
+    /// <see cref="ParsedProto.Operators"/> also lists the operators of nodes inside
+    /// control-flow subgraphs; <see cref="ParsedProto.NodeCount"/> still counts main-graph
+    /// nodes only. Off by default so model inspection reports the main graph, as before.
+    /// </summary>
+    public static ParsedProto Parse(Stream stream, bool includeSubgraphs = false)
     {
+        int subgraphBudget = includeSubgraphs ? MaxSubgraphDepth : 0;
         long irVersion = 0;
         var opsets = new List<(string Domain, long Version)>();
         string? producerName = null;
@@ -83,7 +97,7 @@ internal static class OnnxProtobufReader
                 }
                 else if (fieldNumber == 7) // graph
                 {
-                    nodeCount += ParseGraph(stream, end, ops);
+                    nodeCount += ParseGraph(stream, end, ops, subgraphBudget);
                 }
                 else
                 {
@@ -166,7 +180,8 @@ internal static class OnnxProtobufReader
         return (key, val);
     }
 
-    private static int ParseGraph(Stream stream, long end, HashSet<string> ops)
+    // subgraphBudget: further levels of subgraph nesting that may be entered; 0 skips subgraphs.
+    private static int ParseGraph(Stream stream, long end, HashSet<string> ops, int subgraphBudget)
     {
         int count = 0;
         while (stream.Position < end)
@@ -183,7 +198,7 @@ internal static class OnnxProtobufReader
                 if (fieldNumber == 1) // node (NodeProto)
                 {
                     count++;
-                    ParseNode(stream, nodeEnd, ops);
+                    ParseNode(stream, nodeEnd, ops, subgraphBudget);
                 }
                 else
                 {
@@ -200,7 +215,7 @@ internal static class OnnxProtobufReader
         return count;
     }
 
-    private static void ParseNode(Stream stream, long end, HashSet<string> ops)
+    private static void ParseNode(Stream stream, long end, HashSet<string> ops, int subgraphBudget)
     {
         while (stream.Position < end)
         {
@@ -212,10 +227,50 @@ internal static class OnnxProtobufReader
                 {
                     throw new InvalidDataException($"Invalid length-delimited field length: {len}");
                 }
+                long fieldEnd = stream.Position + len;
                 if (fieldNumber == 4) // op_type
                 {
                     string op = ReadString(stream, (int)len);
                     if (!string.IsNullOrEmpty(op)) ops.Add(op);
+                }
+                else if (fieldNumber == 5 && subgraphBudget > 0) // attribute (AttributeProto)
+                {
+                    ParseAttribute(stream, fieldEnd, ops, subgraphBudget - 1);
+                    if (stream.Position != fieldEnd)
+                    {
+                        stream.Position = Math.Min(fieldEnd, stream.Length);
+                    }
+                }
+                else
+                {
+                    stream.Seek(len, SeekOrigin.Current);
+                }
+            }
+            else SkipField(stream, wireType);
+        }
+    }
+
+    // AttributeProto holds a control-flow body in `g` (6) or `graphs` (11), both GraphProto.
+    private static void ParseAttribute(Stream stream, long end, HashSet<string> ops, int subgraphBudget)
+    {
+        while (stream.Position < end)
+        {
+            if (!TryReadTag(stream, out int fieldNumber, out int wireType)) break;
+            if (wireType == 2)
+            {
+                long len = (long)ReadVarint(stream);
+                if (len < 0 || len > stream.Length - stream.Position)
+                {
+                    throw new InvalidDataException($"Invalid length-delimited field length: {len}");
+                }
+                long fieldEnd = stream.Position + len;
+                if (fieldNumber is 6 or 11)
+                {
+                    ParseGraph(stream, fieldEnd, ops, subgraphBudget);
+                    if (stream.Position != fieldEnd)
+                    {
+                        stream.Position = Math.Min(fieldEnd, stream.Length);
+                    }
                 }
                 else
                 {

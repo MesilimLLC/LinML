@@ -183,8 +183,9 @@ public static class CompileCommand
                 snapshotDirectory.Delete(recursive: true);
             }
 
-            // Nothing compiled for this key: an artifact an earlier version left here is stale.
-            if (outcome.Unsupported && !outcome.Success && output is null)
+            // --allow-partial found nothing to compile for this key: an artifact an earlier
+            // version left here is stale. Only the mode that used to write it cleans it up.
+            if (outcome.NothingCompiled && output is null)
             {
                 RemoveStalePassthroughArtifact(artifact!);
             }
@@ -258,7 +259,9 @@ public static class CompileCommand
 
     // Versions before the one that stopped publishing them cached a "passthrough" artifact
     // (no EPContext node) at this key for --allow-partial. It is the first file a later
-    // session looks for, so a fresh compile that finds nothing to compile removes it.
+    // session looks for, so a cache-keyed --allow-partial compile that finds nothing to
+    // compile removes it. `artifact` is always the content-addressed cache path here
+    // (--output is null), never a user-supplied file such as the source model.
     // Only that exact kind of file goes: a real artifact, or a file that cannot be read,
     // is left in place. Best-effort, like the sidecar.
     private static void RemoveStalePassthroughArtifact(string artifact)
