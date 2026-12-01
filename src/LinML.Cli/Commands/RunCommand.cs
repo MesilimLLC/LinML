@@ -65,15 +65,8 @@ public static class RunCommand
                 IReadOnlyDictionary<string, string> epLibraries;
                 try
                 {
-                    // Zero-config (no --provider): resolve every vendored plugin applicable to
-                    // this host, so automatic device selection ranks the full EP set rather
-                    // than only the in-box providers. Explicit provider: resolve just that one.
-                    var resolved = preferredProvider is null
-                        ? ProviderArgs.ResolveAllVendoredEpLibraries(epLibraryArgs)
-                        : ProviderArgs.ResolveEpLibraries(epLibraryArgs, preferredProvider);
-                    epLibraries = ProviderArgs.RegisterEpLibraries(
-                        resolved,
-                        epLibraryArgs, requiredProvider: preferredProvider, warnings: Console.Error);
+                    epLibraries = ProviderArgs.ResolveAndRegisterSessionEpLibraries(
+                        epLibraryArgs, preferredProvider, warnings: Console.Error);
                 }
                 catch (Exception ex)
                 {
