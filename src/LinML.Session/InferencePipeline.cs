@@ -139,7 +139,7 @@ internal static class InferencePipeline
                 if (requireProvider)
                 {
                     return new ExecutionOutcome(
-                        false, 3, $"Required provider '{attempt}' unavailable: {ex.Message}",
+                        false, 3, RequiredProviderFailure(attempt, ex),
                         null, attempt, TimeSpan.Zero, fallbackChain, diagnostics);
                 }
                 fallbackChain.Add(new FallbackStep { Provider = attempt, Reason = ex.Message });
@@ -245,7 +245,7 @@ internal static class InferencePipeline
                 if (requireProvider)
                 {
                     return new OpenSessionOutcome(
-                        false, 3, $"Required provider '{attempt}' unavailable: {ex.Message}",
+                        false, 3, RequiredProviderFailure(attempt, ex),
                         null, attempt, fallbackChain);
                 }
                 fallbackChain.Add(new FallbackStep { Provider = attempt, Reason = ex.Message });
@@ -264,6 +264,16 @@ internal static class InferencePipeline
     /// </summary>
     internal static string UnavailableReason(ProviderId candidate) =>
         ProviderListing.NotListedReason(candidate, installable: ProviderArgs.NotApplicableNote(candidate) is null);
+
+    /// <summary>
+    /// Exit-3 message for a required provider whose session could not be used. A provider that
+    /// claimed no nodes is present and working, just unable to run this model, so it is not
+    /// described as unavailable.
+    /// </summary>
+    internal static string RequiredProviderFailure(ProviderId attempt, Exception ex) =>
+        ex is ProviderClaimedNoNodesException
+            ? $"Required provider '{attempt}' cannot run this model: {ex.Message}"
+            : $"Required provider '{attempt}' unavailable: {ex.Message}";
 
     internal static string FormatSelectionFailure(string? failureReason, ProviderId? preferredProvider)
     {

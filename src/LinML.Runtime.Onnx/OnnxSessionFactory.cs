@@ -32,6 +32,8 @@ public sealed class OnnxSessionFactory : IInferenceSessionFactory
 
         using var sessionOptions = new SessionOptions();
         sessionOptions.EnableProfiling = enableProfiling;
+        // Cheap bookkeeping during partitioning; lets VerifyProviderClaimedNodes read where nodes landed.
+        sessionOptions.AddSessionConfigEntry(EpGraphAssignment.RecordConfigKey, "1");
 
         EpAppender.Append(sessionOptions, provider, options, epLibraries);
 
@@ -63,7 +65,35 @@ public sealed class OnnxSessionFactory : IInferenceSessionFactory
         // it fail the next provider's first kernel (see CudaStickyError).
         CudaStickyError.Clear();
 
+        VerifyProviderClaimedNodes(session, provider);
+
         return new OnnxInferenceSession(session, model, provider, _logger, enableProfiling);
+    }
+
+    /// <summary>
+    /// Rejects a session whose provider claimed no nodes, so callers fall back (or fail under
+    /// --require-provider) instead of reporting that provider while CPU runs everything.
+    /// When the assignment cannot be read, the session is kept and the gap is logged.
+    /// </summary>
+    private void VerifyProviderClaimedNodes(InferenceSession session, ProviderId provider)
+    {
+        if (provider == ProviderId.Cpu)
+        {
+            return;
+        }
+
+        var counts = EpGraphAssignment.TryGetAssignedNodeCounts(session, out string? unavailable);
+        if (counts is null)
+        {
+            _logger.LogDebug("EP graph assignment unavailable for {Provider}: {Reason}", provider, unavailable);
+            return;
+        }
+
+        if (EpGraphAssignment.ClaimedNoNodes(counts, provider.Value, out int cpuNodes))
+        {
+            session.Dispose();
+            throw new ProviderClaimedNoNodesException(provider.Value, cpuNodes);
+        }
     }
 
     private static string? TryFindCompiledArtifact(
