@@ -294,7 +294,7 @@ jobs:
           dotnet publish src/LinML.Native/LinML.Native.csproj -c Release -r linux-x64 --no-restore -p:Version=${{ needs.build-and-test.outputs.version }} -o artifacts/native/linux-x64
 
       - name: Setup Python
-          uses: actions/setup-python@v7
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
