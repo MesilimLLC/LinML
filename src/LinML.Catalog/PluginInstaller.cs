@@ -95,7 +95,7 @@ internal sealed class PluginInstaller(HttpMessageHandler? httpHandler = null)
     /// a fresh redirect. Timeouts, throttling and server errors are retried for the same reason.
     /// </summary>
     internal static bool IsTransient(HttpStatusCode status) =>
-        (int)status is 618 or 408 or 429 or >= 500;
+        (int)status is 618 or 408 or 429 or (>= 500 and not 501);
 
     private async Task DownloadAndVerifyAsync(PluginPackageSpec spec, string destination, CancellationToken cancellationToken)
     {

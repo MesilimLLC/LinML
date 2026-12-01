@@ -78,6 +78,7 @@ public class PluginInstallerRetryTests
     [InlineData(408, true)]
     [InlineData(429, true)]
     [InlineData(500, true)]
+    [InlineData(501, false)] // Not Implemented is permanent
     [InlineData(503, true)]
     [InlineData(401, false)]
     [InlineData(403, false)]
