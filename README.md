@@ -636,6 +636,79 @@ linml run --model model.onnx --inputs inputs.json [options]
 ```
 *(Supports `float32`, `float16`, `int64`, and `int32`)*. See [Input Schema](docs/input-schema.md).
 
+#### Device selection policy
+
+When `--provider` is omitted, `linml run`/`bench`/`serve` select the best provider automatically: every vendored catalog plugin applicable to this host is registered up front, each candidate is smoke-tested with the actual model (load, session creation, a real inference run), and the first ready provider in preference order wins. CPU is always the final fallback:
+
+| Rank | Provider | Rationale |
+|------|----------|-----------|
+| 1 | `trt-rtx` | best inference performance on RTX-class NVIDIA |
+| 2 | `trt` (classic TensorRT) | NVIDIA, older EP generation |
+| 3 | `cuda` | NVIDIA fallback without TensorRT |
+| 4 | `migraphx` | AMD ROCm |
+| 5 | `qnn` | Snapdragon Hexagon NPU |
+| 6 | `openvino` | Intel CPU/GPU/NPU |
+| — | unknown EPs | after known accelerators, before CPU |
+| last | `cpu` | always available, always last |
+
+The ranking only chooses among providers actually usable on the host: a plugin that is not vendored, fails to load, exposes no devices, or cannot run the model is skipped, and the fallback chain in the output records why each candidate was rejected. Because only providers present on the host compete, the static order adapts automatically: on a Snapdragon machine `qnn` is effectively first, and on a CPU-only host selection degenerates to `cpu` with no noise.
+
+With an explicit `--provider`, the fallback is narrower and predictable: the requested provider, then CPU, never another accelerator. Use `--require-provider` to disable even the CPU fallback.
+
+Compilation artifacts participate transparently: once `linml compile` has produced an artifact for the selected provider, session creation prefers it (see [Model Compilation](#model-compilation-linml-compile)). Artifact presence does not change the ranking itself — the policy optimizes for execution throughput over startup cost, since the EP-context cache amortizes first-run compile cost anyway.
+
+---
+
+### Model Preparation (`linml prepare`)
+
+Prepares a model for compile or inference: ORT graph optimization in-process, plus optional dynamic weight quantization for the providers (NPU-class plugin EPs especially) that compile meaningfully only on quantized models:
+
+```bash
+linml prepare --model model.onnx --output model.prepared.onnx [options]
+```
+
+#### Options:
+- `--optimize <level>`: ORT graph optimization (`basic`, `extended`, or `all`). `all` may embed hardware-specific transforms, so prefer `extended` for portable artifacts.
+- `--quantize <mode>`: `dynamic` quantizes weights to int8 with no calibration data, via a vendored `onnxruntime`/`onnx` Python install under `~/.local/linml-deps/py-deps` (requires `python3` and either `pip3` with `--python` support or `python3 -m pip`; first use downloads the pinned wheels).
+- `--json`: Output results as JSON.
+
+Steps run in order (optimize, then quantize) and the output is written atomically: a failed step leaves no partial file. `linml prepare` pairs with `linml compile` for the full AOT path: `linml prepare --optimize extended --quantize dynamic` then `linml compile --provider qnn`.
+
+---
+
+### Model Compilation (`linml compile`)
+
+Ahead-of-time compiles an ONNX model for a provider through the ONNX Runtime compile API, producing a self-contained artifact in the EP-context cache (`~/.cache/linml/ep-context/`). Once compiled, `linml run`/`bench`/`serve` automatically prefer the artifact for the exact (provider, plugin build, ORT version, model digest, provider options) key and skip the ahead-of-time (AOT) compile step at session creation. TensorRT-RTX still compiles its engine just in time when loading the artifact; setting `nv_runtime_cache_path` can reduce that cost on subsequent loads. A stale or incompatible artifact falls back to the original model.
+
+```bash
+linml compile --model model.onnx [options]
+```
+
+#### Options:
+- `--provider <name>`: Target provider (`cpu`, `cuda`, `trt`, `trt-rtx`, `openvino`, `qnn`, `migraphx`). When omitted, compiles for every known provider in turn (matrix mode), which doubles as a provider-compatibility check: a compile failure is the strongest compatibility signal available without executing the model. `--output` requires `--provider`.
+- `--output <path>`: Compiled artifact path (default: the cache-keyed location under `~/.cache/linml/ep-context/`).
+- `--ep-option key=value` or `--ep-option provider:key=value`: Provider-specific options (repeatable). Options join the artifact key, so artifacts compiled with different options do not collide.
+- `--ep-library name=path`: Register a dynamic plugin EP shared library (repeatable).
+- `--allow-partial`: Accept a partially compiled artifact — subgraphs the provider cannot compile stay on CPU fallback inside the artifact. A provider that compiles zero nodes still reports `unsupported` (the artifact is a passthrough copy).
+- `--json`: Output results as JSON.
+
+Compilation support is provider-dependent: TensorRT-RTX compiles; CPU and CUDA do not implement the compile API and report as non-compiling EPs. Matrix mode isolates per-provider faults, so a missing plugin or absent hardware for one provider does not affect the others.
+
+---
+
+### Provider Execution Verification (`linml probe`)
+
+Verifies each provider end to end on two legs, both run in sacrificial child processes so a native crash cannot take the probe down with it:
+
+1. **Inference leg**: executes a fixture model through `linml run` and compares the emitted output values against the fixture's expected outputs.
+2. **Compile leg**: runs `linml compile` for the same provider and reports the AOT verdict (`pass`, `unsupported`, `fail`, `skip`). The artifact lands in the default ep-context cache, so probing also warms the cache for later `linml run` calls.
+
+```bash
+linml probe [--provider <name>] [--json] [--no-cache]
+```
+
+Verdicts are cached per fingerprint of (provider, OS/arch, ORT version, EP build identity, driver version) in `~/.cache/linml/probe-cache.json`; re-vendoring a plugin or updating the driver invalidates cached verdicts automatically. Pass `--no-cache` to force a re-probe after environment changes. A provider ruled not applicable on the host (for example `qnn` on x64, or `migraphx` without ROCm) reports `skip` on both legs instead of failing. Probe exits non-zero when any applicable provider fails either leg, which makes it suitable as a hardware verification gate in CI on target devices; see `docs/compatibility.md` for the verification protocol and the current compile evidence matrix.
+
 ---
 
 ### Model Preparation (`linml prepare`)

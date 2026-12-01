@@ -77,17 +77,21 @@ public static class ServeCommand
                 }
 
                 var preferredProvider = ProviderArgs.ParseProvider(providerName);
-                // An inherited mapping (LINML_EP_LIBRARIES) for another provider that fails to
-                // load here is skipped with a warning; the requested provider's own is not.
-                var explicitLibraries = ProviderArgs.RegisterEpLibraries(
-                    ProviderArgs.ParseEpLibraries(epLibraryArgs), epLibraryArgs, warnings: Console.Error);
+                // A bad --ep-library fails here, before any vendored resolution.
+                ProviderArgs.RegisterCommandLineEpLibraries(epLibraryArgs);
 
                 IReadOnlyDictionary<string, string> epLibraries;
                 try
                 {
+                    // Zero-config (no --provider): resolve every vendored plugin applicable to
+                    // this host, so automatic device selection ranks the full EP set rather
+                    // than only the in-box providers. Explicit provider: resolve just that one.
+                    var resolved = preferredProvider is null
+                        ? ProviderArgs.ResolveAllVendoredEpLibraries(epLibraryArgs)
+                        : ProviderArgs.ResolveEpLibraries(epLibraryArgs, preferredProvider);
                     epLibraries = ProviderArgs.RegisterEpLibraries(
-                        ProviderArgs.ResolveEpLibraries(epLibraryArgs, preferredProvider),
-                        epLibraryArgs, requiredProvider: preferredProvider);
+                        resolved,
+                        epLibraryArgs, requiredProvider: preferredProvider, warnings: Console.Error);
                 }
                 catch (Exception ex)
                 {
@@ -97,7 +101,10 @@ public static class ServeCommand
                         Console.Error.WriteLine($"Error: {ex.Message}{(hint is null ? string.Empty : " " + hint)}");
                         return 3;
                     }
-                    epLibraries = explicitLibraries;
+                    // An inherited mapping (LINML_EP_LIBRARIES) that fails to load
+                    // here is skipped with a warning.
+                    epLibraries = ProviderArgs.RegisterEpLibraries(
+                        ProviderArgs.ParseEpLibraries(epLibraryArgs), epLibraryArgs, warnings: Console.Error);
                 }
                 var epOptions = ProviderArgs.ParseEpOptions(epOptionArgs);
 
