@@ -2,7 +2,7 @@
 
 Phases 1–3 of [MesilimLLC/LinML#73](https://github.com/MesilimLLC/LinML/issues/73): a pinned corpus of real ONNX models, a harness that runs them through the shipped CLI, and pre-registered gates that turn the results into a pass/fail verdict.
 
-> **Status: proposed, not frozen.** `corpus.json` and `thresholds.json` are proposed decision rules, not results. Every run is labeled rehearsal until a maintainer freezes the program (see [Freezing](#freezing)).
+> **Status: approved, not frozen.** `corpus.json` and `thresholds.json` were approved on 2026-12-01 as decision rules, not results. Every run is labeled rehearsal until a maintainer freezes the program (see [Freezing](#freezing)).
 
 A green fixture suite is a contract claim; a green model zoo is a field claim. This directory gathers evidence for the second. It is not a benchmark and it does not distribute models.
 

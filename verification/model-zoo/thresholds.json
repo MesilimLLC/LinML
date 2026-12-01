@@ -1,6 +1,7 @@
 {
   "schema": "linml-zoo-thresholds/v1",
-  "status": "proposed-unfrozen",
+  "status": "approved-unfrozen",
+  "approved": "2026-12-01 (maintainer, on PR #81)",
   "issue": "https://github.com/MesilimLLC/LinML/issues/73",
   "notes": [
     "Decision rules from the RFC's Phase 3, encoded so 'zoo.py gate' can evaluate them mechanically.",

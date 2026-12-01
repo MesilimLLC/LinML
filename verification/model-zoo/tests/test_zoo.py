@@ -24,7 +24,7 @@ POSIX = pytest.mark.skipif(os.name != "posix", reason="fake CLI and signal crash
 
 def test_corpus_entries_are_admissible_on_paper():
     corpus = zoo.load_corpus()
-    assert corpus["status"] == "proposed-unfrozen"
+    assert corpus["status"] == "approved-unfrozen"
     assert 6 <= len(corpus["models"]) <= 10
     for m in corpus["models"]:
         assert len(m["sha256"]) == 64 and all(c in "0123456789abcdef" for c in m["sha256"]), m["id"]

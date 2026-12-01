@@ -1,9 +1,10 @@
 {
   "schema": "linml-zoo-corpus/v1",
-  "status": "proposed-unfrozen",
+  "status": "approved-unfrozen",
+  "approved": "2026-12-01 (maintainer, on PR #81)",
   "issue": "https://github.com/MesilimLLC/LinML/issues/73",
   "notes": [
-    "Proposed decision rules, not measured results. Any run made before freeze.json matches this file is rehearsal data.",
+    "Approved decision rules, not measured results. Any run made before freeze.json matches this file is rehearsal data.",
     "Weights are never committed. 'zoo.py admit' fetches each model at its pinned revision into a store outside the repo and verifies SHA-256 and size.",
     "Opsets are not claimed here. Admission records the opset 'linml inspect' reports, so the manifest only states what was observed.",
     "sha256 and sizeBytes come from each host's LFS metadata (onnx/models LFS pointer, Hugging Face X-Linked-ETag/X-Linked-Size) at the pinned revision."
