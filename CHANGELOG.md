@@ -13,6 +13,12 @@ All notable changes to LinML are documented here. This project follows [Semantic
 - ONNX Runtime 1.32 across all pins, execution-verified bitwise-correct on cpu/cuda/trt-rtx.
 - Probe cache honors XDG_CACHE_HOME and tolerates read-only homes and working directories.
 
+## [0.7.2] - 2026-12-01
+
+### Fixed
+- Align the Python package version with the release tag so PyPI accepts the 0.7.2 distributions.
+- Upgrade the release workflow's setup-python action to v7 to use its supported Node.js runtime.
+
 ## [0.7.1] - 2026-12-01
 
 ### Fixed
