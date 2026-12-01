@@ -56,8 +56,8 @@ The probe fixture is a contract check. Field verification over real models (opse
 spread, QDQ and QOperator quantization, dynamic shapes, large graphs) lives in
 [`verification/model-zoo/`](../verification/model-zoo/README.md): a pinned corpus, a
 child-isolated matrix harness over `run` / `compile` / `cache`, and pre-registered gates
-([#73](https://github.com/MesilimLLC/LinML/issues/73)). It is proposed and not yet
-frozen, so no matrix results are recorded here yet.
+([#73](https://github.com/MesilimLLC/LinML/issues/73)). The corpus and thresholds were approved on
+2026-12-01 but are not yet frozen, so no matrix results are recorded here yet.
 
 ### Compile evidence matrix (reference host: RTX 5070, WSL2, ORT 1.32, 2026-11-29)
 
