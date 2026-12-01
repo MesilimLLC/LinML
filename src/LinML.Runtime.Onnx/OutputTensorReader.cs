@@ -11,7 +11,11 @@ namespace LinML.Runtime.Onnx;
 /// </summary>
 internal static class OutputTensorReader
 {
-    /// <summary>2^63. Converting it back to long saturates at <see cref="long.MaxValue"/>.</summary>
+    /// <summary>
+    /// 2^63, one past <see cref="long.MaxValue"/>, and what that value becomes as a float. On
+    /// .NET 9 and later, casting it to long saturates at <see cref="long.MaxValue"/>, so a
+    /// round-trip comparison alone would accept a value the float does not hold.
+    /// </summary>
     private const float TwoToThe63 = 9_223_372_036_854_775_808f;
 
     public static TensorOutput Read(NamedOnnxValue output) => output.Value switch
