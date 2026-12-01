@@ -60,6 +60,11 @@ SUPPORTED_DTYPES = {"float32", "float16", "int64", "int32"}
 # Same not-applicable markers `linml probe` uses to rule a provider out on this host.
 SKIP_MARKERS = ("not available", "not applicable", "not vendored", "failed to register")
 
+# LinML's message when a provider is present but its capability check claimed none of the
+# model's nodes. That is a property of (provider, model), not of the host, so it must not
+# become a host skip.
+CLAIMED_NO_NODES_MARKER = "claimed none of the model's nodes"
+
 PROVIDER_LEGS = ("run-cold", "compile-strict", "compile-partial", "run-warm")
 AUTO_LEG = "run-auto"
 
@@ -407,6 +412,9 @@ def interpret_run(res: dict[str, Any]) -> tuple[str, dict[str, Any]]:
             return "fail", {"reason": "exit 0 but no InferenceResult JSON"}
         return "pass", run_verdict(doc, res["stderr"])
     verdict = {"reason": error_reason(res)}
+    if CLAIMED_NO_NODES_MARKER in res["stderr"]:
+        verdict["claimedNoNodes"] = True
+        return "unsupported", verdict
     if res["exitCode"] == 3 or has_skip_marker(res["stderr"]) or res.get("launchError"):
         return "skip", verdict
     return "fail", verdict

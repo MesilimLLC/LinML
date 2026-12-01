@@ -149,6 +149,15 @@ def test_run_parses_placements_and_flags_rejected_artifact():
     assert v["artifactUse"] == "rejected"
 
 
+def test_provider_that_claimed_no_nodes_is_unsupported_not_a_host_skip():
+    stderr = ("Error: Required provider 'NvTensorRTRTXExecutionProvider' cannot run this model: Provider "
+              "'NvTensorRTRTXExecutionProvider' accepted the session but claimed none of the model's nodes; "
+              "all 458 would run on CPUExecutionProvider.")
+    status, verdict = zoo.interpret_run(_res(3, stderr=stderr))
+    assert status == "unsupported"
+    assert verdict["claimedNoNodes"] is True
+
+
 def test_run_maps_exit_codes_to_statuses():
     assert zoo.interpret_run(_res(3, stderr="Error: not available"))[0] == "skip"
     assert zoo.interpret_run(_res(1, stderr="Error: boom"))[0] == "fail"
