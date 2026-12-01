@@ -282,34 +282,32 @@ def inspect_model(linml: str, path: Path, timeout: float) -> dict[str, Any]:
     return parse_json_stdout(res["stdout"])
 
 
+def _resolve_dim(name: str, i: int, d: int, sym: str, dims: dict[str, Any], default_dim: Any) -> tuple[int, str]:
+    if d > 0:
+        return d, "static"
+    if sym and sym in dims:
+        return int(dims[sym]), f"dims[{sym}]"
+    if default_dim is not None:
+        return int(default_dim), f"defaultDim ({sym or 'unnamed'})"
+    raise AdmissionError(f"input '{name}' dim {i} ({sym or 'unnamed'}) is dynamic with no binding")
+
+
+def _resolve_tensor(tensor: dict[str, Any], dims: dict[str, Any], default_dim: Any) -> dict[str, Any]:
+    name, dtype = tensor["name"], tensor["dataType"]
+    if dtype not in SUPPORTED_DTYPES:
+        raise AdmissionError(f"input '{name}' has element type {dtype}, which 'linml run' cannot feed")
+    symbolic = list(tensor.get("symbolicDimensions", []))
+    pairs = [_resolve_dim(name, i, d, symbolic[i] if i < len(symbolic) else "", dims, default_dim)
+             for i, d in enumerate(tensor.get("shape", []))]
+    return {"name": name, "type": dtype, "shape": [p[0] for p in pairs], "resolvedBy": [p[1] for p in pairs]}
+
+
 def resolve_inputs(model: dict[str, Any], report: dict[str, Any], defaults: dict[str, Any]) -> list[dict[str, Any]]:
     """Concrete verification-time shapes for every model input, or AdmissionError."""
     spec = model.get("inputs", {})
     dims = spec.get("dims", {})
     default_dim = spec.get("defaultDim", defaults.get("defaultDim"))
-    resolved = []
-    for tensor in report.get("inputs", []):
-        name, dtype = tensor["name"], tensor["dataType"]
-        if dtype not in SUPPORTED_DTYPES:
-            raise AdmissionError(f"input '{name}' has element type {dtype}, which 'linml run' cannot feed")
-        shape = list(tensor.get("shape", []))
-        symbolic = list(tensor.get("symbolicDimensions", []))
-        out_shape, resolved_by = [], []
-        for i, d in enumerate(shape):
-            if d > 0:
-                out_shape.append(d)
-                resolved_by.append("static")
-                continue
-            sym = symbolic[i] if i < len(symbolic) else ""
-            if sym and sym in dims:
-                out_shape.append(int(dims[sym]))
-                resolved_by.append(f"dims[{sym}]")
-            elif default_dim is not None:
-                out_shape.append(int(default_dim))
-                resolved_by.append(f"defaultDim ({sym or 'unnamed'})")
-            else:
-                raise AdmissionError(f"input '{name}' dim {i} ({sym or 'unnamed'}) is dynamic with no binding")
-        resolved.append({"name": name, "type": dtype, "shape": out_shape, "resolvedBy": resolved_by})
+    resolved = [_resolve_tensor(t, dims, default_dim) for t in report.get("inputs", [])]
     if not resolved:
         raise AdmissionError("inspect reported no inputs")
     unknown_values = set(spec.get("values", {})) - {r["name"] for r in resolved}
@@ -323,31 +321,38 @@ def _seed_for(base_seed: int, model_id: str, input_name: str) -> int:
     return int.from_bytes(digest[:8], "big")
 
 
+def _default_rule(dtype: str) -> dict[str, Any]:
+    """Floats default to U[0,1); ints default to {0,1}."""
+    if dtype in ("float32", "float16"):
+        return {"kind": "uniform", "low": 0.0, "high": 1.0}
+    return {"kind": "int-range", "low": 0, "high": 2}
+
+
+def _fill(rule: dict[str, Any], rng: random.Random, count: int, name: str) -> list[Any]:
+    kind = rule["kind"]
+    if kind == "constant":
+        return [rule["value"]] * count
+    if kind == "int-range":
+        lo, hi = int(rule["low"]), int(rule["high"])
+        return [rng.randrange(lo, hi) for _ in range(count)]
+    if kind == "uniform":
+        lo, hi = float(rule["low"]), float(rule["high"])
+        return [round(lo + (hi - lo) * rng.random(), 6) for _ in range(count)]
+    raise AdmissionError(f"input '{name}': unknown value kind {kind!r}")
+
+
 def generate_inputs(model: dict[str, Any], resolved: list[dict[str, Any]], base_seed: int) -> dict[str, Any]:
-    """Deterministic, seeded inputs. Floats default to U[0,1); ints default to {0,1}."""
+    """Deterministic, seeded inputs, one RNG per (seed, model, input)."""
     values = model.get("inputs", {}).get("values", {})
     tensors = []
     for r in resolved:
         count = 1
         for d in r["shape"]:
             count *= d
-        rule = values.get(r["name"])
+        rule = values.get(r["name"]) or _default_rule(r["type"])
         rng = random.Random(_seed_for(base_seed, model["id"], r["name"]))
-        is_float = r["type"] in ("float32", "float16")
-        if rule and rule["kind"] == "constant":
-            data = [rule["value"]] * count
-        elif rule and rule["kind"] == "int-range":
-            data = [rng.randrange(int(rule["low"]), int(rule["high"])) for _ in range(count)]
-        elif rule and rule["kind"] == "uniform":
-            lo, hi = float(rule["low"]), float(rule["high"])
-            data = [round(lo + (hi - lo) * rng.random(), 6) for _ in range(count)]
-        elif rule:
-            raise AdmissionError(f"input '{r['name']}': unknown value kind {rule['kind']!r}")
-        elif is_float:
-            data = [round(rng.random(), 6) for _ in range(count)]
-        else:
-            data = [rng.randrange(0, 2) for _ in range(count)]
-        tensors.append({"name": r["name"], "type": r["type"], "shape": r["shape"], "data": data})
+        tensors.append({"name": r["name"], "type": r["type"], "shape": r["shape"],
+                        "data": _fill(rule, rng, count, r["name"])})
     return {"$schema": "https://linml.dev/schemas/input-v1.json", "tensors": tensors}
 
 
@@ -785,21 +790,30 @@ class GateEvaluator:
                 self.violate("selectionCorrectness", m, "auto",
                              f"zero-config run is {_status(auto)} while explicit run(s) passed: {', '.join(ready)}")
             return
-        v = _verdict(auto)
-        for step in v.get("fallbackChain") or []:
+        self.check_auto_rejections(m, auto, ready)
+        sel = self.check_auto_nominal(m, auto, ready)
+        self.info.append(f"{m}: zero-config selected {sel or _verdict(auto).get('selectedProvider')}; "
+                         f"explicitly ready: {', '.join(ready) or 'none'}")
+
+    def check_auto_rejections(self, m: str, auto: dict[str, Any], ready: list[str]) -> None:
+        for step in _verdict(auto).get("fallbackChain") or []:
             short = EP_SHORT.get(step.get("provider"))
             if short in ready:
                 self.violate("selectionCorrectness", m, "auto",
                              f"zero-config rejected {short} ({step.get('reason')}) but its explicit run passed")
-        sel = EP_SHORT.get(v.get("selectedProvider"))
-        if sel not in (None, "cpu") and nominal_only(auto, v["selectedProvider"]):
-            really_ran = [p for p in ready if p not in ("cpu", sel)
-                          and not nominal_only(self.get(m, p, "run-cold"), EP_NAMES[p])]
-            self.violate("selectionCorrectness", m, "auto",
-                         f"zero-config selected {sel} but ran no kernel on it ({cpu_kernels(auto)} on CPU); "
-                         f"accelerators that did execute: {', '.join(really_ran) or 'none'}")
-        self.info.append(f"{m}: zero-config selected {sel or v.get('selectedProvider')}; "
-                         f"explicitly ready: {', '.join(ready) or 'none'}")
+
+    def check_auto_nominal(self, m: str, auto: dict[str, Any], ready: list[str]) -> str | None:
+        """Flags an accelerator zero-config selected that then ran no kernel; returns its short name."""
+        selected_ep = _verdict(auto).get("selectedProvider")
+        sel = EP_SHORT.get(selected_ep)
+        if sel in (None, "cpu") or not nominal_only(auto, selected_ep):
+            return sel
+        really_ran = [p for p in ready if p not in ("cpu", sel)
+                      and not nominal_only(self.get(m, p, "run-cold"), EP_NAMES[p])]
+        self.violate("selectionCorrectness", m, "auto",
+                     f"zero-config selected {sel} but ran no kernel on it ({cpu_kernels(auto)} on CPU); "
+                     f"accelerators that did execute: {', '.join(really_ran) or 'none'}")
+        return sel
 
     # -- run-wide gates
 
@@ -882,6 +896,45 @@ def evaluate(out: Path, thresholds: dict[str, Any], triage: dict[str, Any]) -> d
 # ---------------------------------------------------------------- commands
 
 
+def check_manifest_fields(model: dict[str, Any]) -> None:
+    for field in ("license", "coverage", "exporter"):
+        if not str(model.get(field, "")).strip():
+            raise AdmissionError(f"manifest field '{field}' is empty")
+    if not model.get("axes"):
+        raise AdmissionError("manifest field 'axes' is empty")
+
+
+def observed_facts(report: dict[str, Any], resolved: list[dict[str, Any]]) -> dict[str, Any]:
+    graph = report.get("graph") or {}
+    producer = " ".join(filter(None, [report.get("producerName"), report.get("producerVersion")]))
+    return {
+        "opsetImports": report.get("opsetImports"),
+        "irVersion": report.get("irVersion"),
+        "producer": producer or None,
+        "nodeCount": graph.get("nodeCount"),
+        "operatorCount": len(graph.get("operators") or []),
+        "inputs": resolved,
+    }
+
+
+def admit_one(model: dict[str, Any], store: Path, linml: str | None, defaults: dict[str, Any]) -> dict[str, Any]:
+    entry: dict[str, Any] = {"pass": False, "checks": {}}
+    try:
+        check_manifest_fields(model)
+        fetched = fetch(model, store)
+        entry["checks"]["hash"] = "ok"
+        entry["path"] = fetched["path"]
+        entry["checks"]["inputs"] = "skipped (no --linml)"
+        if linml:
+            report = inspect_model(linml, Path(fetched["path"]), float(model.get("timeoutSeconds", 300)))
+            entry["observed"] = observed_facts(report, resolve_inputs(model, report, defaults))
+            entry["checks"]["inputs"] = "ok"
+        entry["pass"] = True
+    except (AdmissionError, OSError, ValueError) as ex:
+        entry["error"] = str(ex)
+    return entry
+
+
 def cmd_admit(args: argparse.Namespace) -> int:
     corpus = load_corpus()
     store = Path(args.store) if args.store else default_store()
@@ -889,34 +942,8 @@ def cmd_admit(args: argparse.Namespace) -> int:
     report: dict[str, Any] = {"admittedUtc": utc_now(), "store": str(store), "models": {}}
     failures = 0
     for m in select_models(corpus, args.only):
-        entry: dict[str, Any] = {"pass": False, "checks": {}}
-        try:
-            for field in ("license", "coverage", "exporter"):
-                if not str(m.get(field, "")).strip():
-                    raise AdmissionError(f"manifest field '{field}' is empty")
-            if not m.get("axes"):
-                raise AdmissionError("manifest field 'axes' is empty")
-            fetched = fetch(m, store)
-            entry["checks"]["hash"] = "ok"
-            entry["path"] = fetched["path"]
-            if args.linml:
-                ins = inspect_model(args.linml, Path(fetched["path"]), float(m.get("timeoutSeconds", 300)))
-                resolved = resolve_inputs(m, ins, defaults)
-                entry["observed"] = {
-                    "opsetImports": ins.get("opsetImports"),
-                    "irVersion": ins.get("irVersion"),
-                    "producer": " ".join(filter(None, [ins.get("producerName"), ins.get("producerVersion")])) or None,
-                    "nodeCount": (ins.get("graph") or {}).get("nodeCount"),
-                    "operatorCount": len((ins.get("graph") or {}).get("operators") or []),
-                    "inputs": resolved,
-                }
-                entry["checks"]["inputs"] = "ok"
-            else:
-                entry["checks"]["inputs"] = "skipped (no --linml)"
-            entry["pass"] = True
-        except (AdmissionError, OSError, ValueError) as ex:
-            entry["error"] = str(ex)
-            failures += 1
+        entry = admit_one(m, store, args.linml, defaults)
+        failures += 0 if entry["pass"] else 1
         report["models"][m["id"]] = entry
         print(f"{m['id']:<28} {'admitted' if entry['pass'] else 'REJECTED: ' + entry.get('error', '')}")
     if args.out:
