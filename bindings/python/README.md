@@ -7,7 +7,7 @@ Python client library and CLI wrapper for **LinML** (Linux ML), the Linux counte
 
 ## Features
 
-- **In-Process Inference Sessions**: `linml.InferenceSession("model.onnx")` runs ONNX models through `liblinml.so` (bundled in the manylinux wheel) — the same provider-selection and fallback pipeline as `linml run`, no daemon required. Automatically falls back to an embedded `linml serve` daemon when the native library is unavailable (`backend="native"` to require it, `backend="daemon"` to force the daemon).
+- **In-Process Inference Sessions**: `linml.InferenceSession("model.onnx")` runs ONNX models through `liblinml.so` (bundled in the manylinux wheel) — the same provider-selection and fallback pipeline as `linml run`, no daemon required. Automatically falls back to an embedded `linml serve` daemon when the native library is unavailable (`backend="native"` to require it, `backend="daemon"` to force the daemon). Passing `request_timeout` also uses the daemon, since an in-process call cannot be interrupted.
 - **HTTP REST Microservice Client**: `linml.InferenceClient("http://localhost:8080")` interacts with high-performance `linml serve` daemons at ~1 ms latency.
 - **NumPy Integration**: Pass numpy arrays directly as dictionary kwargs or lists; outputs convert seamlessly back to NumPy `ndarray`.
 - **Model Graph & EP Diagnostics**: `linml.inspect("model.onnx")` inspects model graph topology, dynamic shapes, and execution provider compatibility warnings.

@@ -5,8 +5,10 @@ build). Set LINML_NATIVE_LIB to point at a specific build; the development
 checkout default (artifacts/native/linux-x64/liblinml.so) is also picked up.
 """
 
+import os
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import linml
 from linml import _native
@@ -17,12 +19,14 @@ TINY_MODEL = REPO_ROOT / "tests" / "fixtures" / "model.onnx"
 
 def _native_available() -> bool:
     try:
-        return _native.native_available()
-    except Exception:
-        # A library that is present but broken (e.g. an export the package does not
-        # provide) means the build is broken — fail loudly instead of skipping.
-        candidates = _native._library_candidates() if hasattr(_native, "_library_candidates") else []
-        if any(Path(c).is_file() for c in candidates):
+        _native.load_library()
+        return True
+    except NativeLibraryError:
+        # Skip only when native support is genuinely absent. A configured or
+        # existing library that cannot load means the build is broken.
+        if os.environ.get("LINML_NATIVE_LIB") or any(
+            c.is_file() for c in _native._library_candidates()
+        ):
             raise
         return False
 
@@ -75,25 +79,31 @@ class TestNativeBackend(unittest.TestCase):
 
         self.assertTrue(ctypes.string_at(ptr).decode().startswith("linml/"))
 
+
+class TestBackendSelection(unittest.TestCase):
+    """Backend choice, checked without the native library or a real daemon."""
+
     def test_auto_backend_falls_back_to_daemon_when_native_unavailable(self):
-        from unittest.mock import patch
-
-        from linml import _native as native_mod
-
         with patch.object(
-            native_mod, "load_library", side_effect=native_mod.NativeLibraryError("nope")
-        ), patch.object(native_mod.NativeSession, "__init__", side_effect=native_mod.NativeLibraryError("nope")):
-            # auto must not blow up at construction time when native is unavailable;
-            # daemon startup errors are environmental and out of scope for this test.
-            try:
-                session = linml.InferenceSession(TINY_MODEL, provider="cpu", backend="auto")
-            except Exception as exc:
-                # Daemon could not start in this environment either; that is fine,
-                # what matters is that native failure did not mask the fallback path.
-                self.skipTest(f"daemon backend unavailable here: {exc}")
-            else:
+            _native.NativeSession, "__init__", side_effect=NativeLibraryError("nope")
+        ), patch.object(linml.InferenceSession, "_start_server") as start:
+            with linml.InferenceSession(TINY_MODEL, backend="auto") as session:
                 self.assertEqual(session.backend, "daemon")
-                session.close()
+            start.assert_called_once_with()
+
+    def test_request_timeout_selects_daemon(self):
+        with patch.object(_native.NativeSession, "__init__") as native, patch.object(
+            linml.InferenceSession, "_start_server"
+        ) as start:
+            with linml.InferenceSession(TINY_MODEL, request_timeout=0.1) as session:
+                self.assertEqual(session.backend, "daemon")
+                self.assertEqual(session.request_timeout, 0.1)
+            native.assert_not_called()
+            start.assert_called_once_with()
+
+    def test_native_backend_rejects_request_timeout(self):
+        with self.assertRaises(ValueError):
+            linml.InferenceSession(TINY_MODEL, backend="native", request_timeout=0.1)
 
 
 if __name__ == "__main__":

@@ -26,6 +26,10 @@ class InferenceSession:
     available, and otherwise falls back to embedding an `linml serve` daemon.
     Pass ``backend="native"`` to require the in-process backend (an error is raised
     if liblinml is unavailable), or ``backend="daemon"`` to always use the daemon.
+
+    Setting ``request_timeout`` needs the daemon, because an in-process call cannot
+    be interrupted: ``auto`` then uses the daemon, and ``native`` rejects it.
+    Unset, daemon requests time out after 30 seconds and native calls are unbounded.
     """
 
     def __init__(
@@ -37,7 +41,7 @@ class InferenceSession:
         host: str = "127.0.0.1",
         port: Optional[int] = None,
         startup_timeout: float = 120.0,
-        request_timeout: float = 30.0,
+        request_timeout: Optional[float] = None,
         backend: str = "auto",
     ):
         self.model_path = str(Path(model_path).resolve())
@@ -51,10 +55,16 @@ class InferenceSession:
         self._user_port = port
         self.port = port
         self.startup_timeout = startup_timeout
-        self.request_timeout = request_timeout
+        self.request_timeout = 30.0 if request_timeout is None else request_timeout
 
         if backend not in ("auto", "native", "daemon"):
             raise ValueError(f"backend must be 'auto', 'native' or 'daemon', not {backend!r}")
+        if request_timeout is not None:
+            if backend == "native":
+                raise ValueError(
+                    "request_timeout is not supported by backend='native'; use 'daemon' or 'auto'"
+                )
+            backend = "daemon"
         self.backend = backend
         self._native = None
         self._last_provider: Optional[str] = None

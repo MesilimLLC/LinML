@@ -306,7 +306,8 @@ jobs:
           mkdir -p linml/_native
           cp ../../artifacts/native/linux-x64/liblinml.so ../../artifacts/native/linux-x64/libonnxruntime.so linml/_native/
           LINML_PLAT_NAME=manylinux_2_34_x86_64 python -m build --wheel
-          auditwheel check dist/*.whl
+          # 'auditwheel show' exits 0 even for an incompatible wheel, so check the tag.
+          auditwheel show --json dist/*.whl | python -c 'import json, re, sys; tag = json.load(sys.stdin)["overall_tag"]; m = re.fullmatch(r"manylinux_2_(\d+)_x86_64", tag); sys.exit(None if m and int(m[1]) <= 34 else f"wheel is not manylinux_2_34_x86_64 compatible: {tag}")'
           rm -rf linml/_native
 
       - name: Smoke-test the built wheel
