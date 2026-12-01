@@ -1,0 +1,10 @@
+{
+  "frozenUtc": "2026-12-01T13:31:14+00:00",
+  "frozenBy": "Michael Anderson",
+  "hashes": {
+    "corpus.json": "787afd1961c4b1ce9d228b228a74d36124c9a936b42aa6c8fb2badac0b0eb075",
+    "thresholds.json": "82f3e6d777d50fd18c3606e47cea34fc04a2c21174daea9d17b207eb76d50769",
+    "zoo.py": "a4ddff0c2a1393d9308fdb6207402aa299fdcb37ea5d1624101c0a96f5805269"
+  },
+  "note": "Runs are measured evidence only while these hashes match. Changing any pinned file un-freezes the program."
+}
