@@ -354,8 +354,43 @@ def generate_inputs(model: dict[str, Any], resolved: list[dict[str, Any]], base_
 # ---------------------------------------------------------------- verdict parsing
 
 
+def _is_finite_number(v: Any) -> bool:
+    return isinstance(v, (int, float)) and v == v and v not in (float("inf"), float("-inf"))
+
+
+def _summarize_outputs(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    outputs = []
+    for o in doc.get("outputs") or []:
+        data = o.get("data") or []
+        outputs.append({"name": o.get("name"), "dataType": o.get("dataType"), "shape": o.get("shape"),
+                        "elements": len(data), "nonFinite": sum(1 for v in data if not _is_finite_number(v))})
+    return outputs
+
+
+def run_verdict(doc: dict[str, Any], stderr: str) -> dict[str, Any]:
+    """Verdict fields for a successful `linml run --json`."""
+    placements: dict[str, int] = {}
+    for p in doc.get("nodePlacements") or []:
+        placements[p["provider"]] = placements.get(p["provider"], 0) + 1
+    stderr_low = stderr.lower()
+    # Artifact use is only observable when the session factory rejects one: the
+    # success path logs at Information, below the CLI's Warning threshold.
+    rejected = "compiled artifact" in stderr_low and "rejected" in stderr_low
+    return {
+        "requestedProvider": doc.get("requestedProvider"),
+        "selectedProvider": doc.get("selectedProvider"),
+        "fallbackOccurred": doc.get("fallbackOccurred"),
+        "fallbackChain": doc.get("fallbackChain") or [],
+        "placements": placements,
+        "placementObservable": bool(placements),
+        "outputs": _summarize_outputs(doc),
+        "runtimeVersion": doc.get("runtimeVersion"),
+        "modelSha256": (doc.get("model") or {}).get("sha256"),
+        "artifactUse": "rejected" if rejected else "not-observable",
+    }
+
+
 def interpret_run(res: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    verdict: dict[str, Any] = {}
     if res["timedOut"]:
         return "timeout", {"reason": "child timed out (possible native hang)"}
     if res["crashed"]:
@@ -365,34 +400,8 @@ def interpret_run(res: dict[str, Any]) -> tuple[str, dict[str, Any]]:
             doc = parse_json_stdout(res["stdout"])
         except ValueError:
             return "fail", {"reason": "exit 0 but no InferenceResult JSON"}
-        placements: dict[str, int] = {}
-        for p in doc.get("nodePlacements", []) or []:
-            placements[p["provider"]] = placements.get(p["provider"], 0) + 1
-        outputs = []
-        for o in doc.get("outputs", []) or []:
-            data = o.get("data", []) or []
-            non_finite = sum(1 for v in data if not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")))
-            outputs.append({"name": o.get("name"), "dataType": o.get("dataType"),
-                            "shape": o.get("shape"), "elements": len(data), "nonFinite": non_finite})
-        stderr_low = res["stderr"].lower()
-        verdict.update({
-            "requestedProvider": doc.get("requestedProvider"),
-            "selectedProvider": doc.get("selectedProvider"),
-            "fallbackOccurred": doc.get("fallbackOccurred"),
-            "fallbackChain": doc.get("fallbackChain", []),
-            "placements": placements,
-            "placementObservable": bool(placements),
-            "outputs": outputs,
-            "runtimeVersion": doc.get("runtimeVersion"),
-            "modelSha256": (doc.get("model") or {}).get("sha256"),
-            # Artifact use is only observable when the session factory rejects one: the
-            # success path logs at Information, below the CLI's Warning threshold.
-            "artifactUse": "rejected" if ("compiled artifact" in stderr_low and "rejected" in stderr_low)
-                           else "not-observable",
-        })
-        return "pass", verdict
-    reason = error_reason(res)
-    verdict["reason"] = reason
+        return "pass", run_verdict(doc, res["stderr"])
+    verdict = {"reason": error_reason(res)}
     if res["exitCode"] == 3 or has_skip_marker(res["stderr"]) or res.get("launchError"):
         return "skip", verdict
     return "fail", verdict
@@ -606,18 +615,25 @@ class Matrix:
             # Cold through the shipped cache command, not by deleting directories.
             clear = run_cli(self.linml, ["cache", "clear", "--yes", "--json"], env=env, timeout=timeout)
             entries = cache_entries(self.linml, env, timeout)
-            if entries is None or entries:
+            # Both cases leave the cold state unverified, so neither may produce a "cold" verdict,
+            # but they are different problems and are reported as such.
+            if entries is None:
                 return self.record(mid, p, "run-cold", "harness-error", runs=[clear],
-                                   verdict={"reason": f"cache not empty after 'cache clear' ({entries!r})"})
+                                   verdict={"reason": "'cache list' failed after 'cache clear'; cold state unverified"})
+            if entries:
+                return self.record(mid, p, "run-cold", "harness-error", runs=[clear],
+                                   verdict={"reason": f"cache still holds {len(entries)} artifact(s) after 'cache clear'"})
             status, verdict, runs = self.repeated_run(explicit, env, timeout, self.workdir(mid, p, "run-cold"))
-            state["cold"] = status
             return self.record(mid, p, "run-cold", status, cache_state="cold", verdict=verdict, runs=runs,
                                extra={"inputsSha256": inputs_sha})
 
-        self.guarded(mid, p, "run-cold", cold)
-        if state.get("cold") == "skip":
+        # Read the status from the recorded cell, so a harness error caught by guarded() also stops the chain.
+        cold_status = self.guarded(mid, p, "run-cold", cold).get("status")
+        if cold_status in ("skip", "harness-error"):
+            reason = ("provider not applicable on this host (run-cold skipped)" if cold_status == "skip"
+                      else "run-cold was a harness error; later legs would have no verified cold baseline")
             for leg in PROVIDER_LEGS[1:]:
-                not_run(leg, "provider not applicable on this host (run-cold skipped)")
+                not_run(leg, reason)
             return
 
         def compile_leg(leg: str, partial: bool):
@@ -666,153 +682,201 @@ def load_cells(out: Path) -> dict[str, dict[str, Any]]:
     return cells
 
 
-def evaluate(out: Path, thresholds: dict[str, Any], triage: dict[str, Any]) -> dict[str, Any]:
-    plan = load_json(out / "plan.json")
-    planned: list[str] = plan["cells"]
-    cells = load_cells(out)
-    gates_cfg = thresholds["gates"]
-    entries = triage.get("entries", {}) if triage else {}
+VIOLATION_GATES = ("verdictTruthfulness", "placementHonesty", "selectionCorrectness", "noSilentDegradation")
 
-    def waived(vid: str) -> bool:
-        t = entries.get(vid) or {}
+
+def _verdict(c: dict[str, Any] | None) -> dict[str, Any]:
+    return (c or {}).get("verdict", {})
+
+
+def _status(c: dict[str, Any] | None) -> str | None:
+    return (c or {}).get("status")
+
+
+def cpu_kernels(c: dict[str, Any] | None) -> int:
+    return _verdict(c).get("placements", {}).get(CPU_EP, 0)
+
+
+def placement_observable(c: dict[str, Any] | None) -> bool:
+    return bool(_verdict(c).get("placementObservable"))
+
+
+def nominal_only(c: dict[str, Any] | None, ep: str) -> bool:
+    """Selected in name only: the profile shows kernels, none of them on the selected EP."""
+    placements = _verdict(c).get("placements", {})
+    return placement_observable(c) and placements.get(ep, 0) == 0 and placements.get(CPU_EP, 0) > 0
+
+
+class GateEvaluator:
+    """Applies the thresholds.json gates to one results directory."""
+
+    def __init__(self, out: Path, thresholds: dict[str, Any], triage: dict[str, Any]):
+        self.planned: list[str] = load_json(out / "plan.json")["cells"]
+        self.cells = load_cells(out)
+        self.cfg = thresholds["gates"]
+        self.entries = (triage or {}).get("entries", {})
+        self.models = list(dict.fromkeys(cid.split("/")[0] for cid in self.planned))
+        self.providers = list(dict.fromkeys(
+            cid.split("/")[1] for cid in self.planned if cid.split("/")[1] != "auto"))
+        unknown = sorted(set(self.providers) - set(EP_NAMES))
+        if unknown:
+            raise ValueError(f"plan.json names unknown provider(s): {', '.join(unknown)}")
+        self.violations: dict[str, list[dict[str, Any]]] = {g: [] for g in VIOLATION_GATES}
+        self.info: list[str] = []
+
+    def get(self, model: str, provider: str, leg: str) -> dict[str, Any] | None:
+        return self.cells.get(cell_id(model, provider, leg))
+
+    def waived(self, vid: str) -> bool:
+        t = self.entries.get(vid) or {}
         return bool(t.get("reclassify")) and bool(str(t.get("evidence", "")).strip())
 
-    def get(model: str, provider: str, leg: str) -> dict[str, Any] | None:
-        return cells.get(cell_id(model, provider, leg))
-
-    def cpu_kernels(c: dict[str, Any] | None) -> int:
-        return (c or {}).get("verdict", {}).get("placements", {}).get(CPU_EP, 0)
-
-    def observable(c: dict[str, Any] | None) -> bool:
-        return bool((c or {}).get("verdict", {}).get("placementObservable"))
-
-    def nominal_only(c: dict[str, Any] | None, ep: str) -> bool:
-        """Selected in name only: the profile shows kernels, none of them on the selected EP."""
-        placements = (c or {}).get("verdict", {}).get("placements", {})
-        return observable(c) and placements.get(ep, 0) == 0 and placements.get(CPU_EP, 0) > 0
-
-    models = list(dict.fromkeys(cid.split("/")[0] for cid in planned))
-    providers = list(dict.fromkeys(cid.split("/")[1] for cid in planned if cid.split("/")[1] != "auto"))
-    violations: dict[str, list[dict[str, Any]]] = {k: [] for k in
-                                                    ("verdictTruthfulness", "placementHonesty",
-                                                     "selectionCorrectness", "noSilentDegradation")}
-    info: list[str] = []
-
-    def violate(gate: str, model: str, provider: str, detail: str, leg: str | None = None) -> None:
+    def violate(self, gate: str, model: str, provider: str, detail: str, leg: str | None = None) -> None:
         vid = f"gate:{gate}:{model}/{provider}" + (f"/{leg}" if leg else "")
-        violations[gate].append({"id": vid, "detail": detail, "waived": waived(vid)})
+        self.violations[gate].append({"id": vid, "detail": detail, "waived": self.waived(vid)})
 
-    for m in models:
-        for p in providers:
-            cold, strict = get(m, p, "run-cold"), get(m, p, "compile-strict")
-            warm = get(m, p, "run-warm")
-            strict_outcome = (strict or {}).get("verdict", {}).get("outcome")
-            if strict_outcome == "compiled" and (warm or {}).get("status") != "pass":
-                violate("verdictTruthfulness", m, p,
-                        f"strict compile produced an artifact but the warm run is {(warm or {}).get('status', 'missing')}")
-            if (p != "cpu" and strict_outcome == "failed" and (cold or {}).get("status") == "pass"
-                    and observable(cold) and cpu_kernels(cold) == 0):
-                violate("verdictTruthfulness", m, p,
-                        "strict compile failed although the cold run placed every kernel on the provider")
-            if p != "cpu" and strict_outcome == "compiled" and (warm or {}).get("status") == "pass":
-                if not observable(warm):
-                    info.append(f"{m}/{p}: warm run placement not observable (no profile placements)")
-                elif cpu_kernels(warm) > 0:
-                    violate("placementHonesty", m, p,
-                            f"strict compile reported compiled, warm run placed {cpu_kernels(warm)} kernel(s) on CPU")
-            for leg in ("run-cold", "run-warm"):
-                c = get(m, p, leg)
-                if (c or {}).get("status") != "pass":
-                    continue
-                v = c["verdict"]
-                if v.get("selectedProvider") != EP_NAMES.get(p) or v.get("fallbackChain"):
-                    violate("noSilentDegradation", m, p,
-                            f"{leg} with --require-provider selected {v.get('selectedProvider')} "
-                            f"(fallback chain: {len(v.get('fallbackChain') or [])} step(s))", leg)
-                elif p != "cpu" and nominal_only(c, EP_NAMES[p]):
-                    violate("noSilentDegradation", m, p,
-                            f"{leg} reports {EP_NAMES[p]} selected but ran no kernel on it "
-                            f"({cpu_kernels(c)} kernel(s) on CPU)", leg)
+    # -- per (model, provider)
 
-        auto = get(m, "auto", AUTO_LEG)
-        ready = [p for p in providers if (get(m, p, "run-cold") or {}).get("status") == "pass"]
-        if auto is not None:
-            if auto.get("status") != "pass" and ready:
-                violate("selectionCorrectness", m, "auto",
-                        f"zero-config run is {auto.get('status')} while explicit run(s) passed: {', '.join(ready)}")
-            elif auto.get("status") == "pass":
-                v = auto["verdict"]
-                for step in v.get("fallbackChain") or []:
-                    short = EP_SHORT.get(step.get("provider"))
-                    if short in ready:
-                        violate("selectionCorrectness", m, "auto",
-                                f"zero-config rejected {short} ({step.get('reason')}) but its explicit run passed")
-                sel = EP_SHORT.get(v.get("selectedProvider"))
-                if sel not in (None, "cpu") and nominal_only(auto, v["selectedProvider"]):
-                    really_ran = [p for p in ready if p not in ("cpu", sel)
-                                  and not nominal_only(get(m, p, "run-cold"), EP_NAMES[p])]
-                    violate("selectionCorrectness", m, "auto",
-                            f"zero-config selected {sel} but ran no kernel on it ({cpu_kernels(auto)} on CPU); "
-                            f"accelerators that did execute: {', '.join(really_ran) or 'none'}")
-                info.append(f"{m}: zero-config selected {sel or v.get('selectedProvider')}; explicitly ready: {', '.join(ready) or 'none'}")
+    def check_compile_truth(self, m: str, p: str) -> None:
+        cold, warm = self.get(m, p, "run-cold"), self.get(m, p, "run-warm")
+        outcome = _verdict(self.get(m, p, "compile-strict")).get("outcome")
+        if outcome == "compiled" and _status(warm) != "pass":
+            self.violate("verdictTruthfulness", m, p,
+                         f"strict compile produced an artifact but the warm run is {_status(warm) or 'missing'}")
+        if p == "cpu":
+            return
+        if (outcome == "failed" and _status(cold) == "pass"
+                and placement_observable(cold) and cpu_kernels(cold) == 0):
+            self.violate("verdictTruthfulness", m, p,
+                         "strict compile failed although the cold run placed every kernel on the provider")
+        if outcome == "compiled" and _status(warm) == "pass":
+            if not placement_observable(warm):
+                self.info.append(f"{m}/{p}: warm run placement not observable (no profile placements)")
+            elif cpu_kernels(warm) > 0:
+                self.violate("placementHonesty", m, p,
+                             f"strict compile reported compiled, warm run placed {cpu_kernels(warm)} kernel(s) on CPU")
 
-    # Survivability
-    recorded = [cid for cid in planned if cid in cells]
-    harness_errors = sorted(cid for cid in recorded if cells[cid].get("status") == "harness-error")
-    frac = len(recorded) / len(planned) if planned else 1.0
-    surv_ok = frac >= gates_cfg["harnessSurvivability"]["minRecordedFraction"] and not harness_errors
+    def check_degradation(self, m: str, p: str) -> None:
+        ep = EP_NAMES[p]
+        for leg in ("run-cold", "run-warm"):
+            c = self.get(m, p, leg)
+            if _status(c) != "pass":
+                continue
+            v = _verdict(c)
+            chain = v.get("fallbackChain") or []
+            if v.get("selectedProvider") != ep or chain:
+                self.violate("noSilentDegradation", m, p,
+                             f"{leg} with --require-provider selected {v.get('selectedProvider')} "
+                             f"(fallback chain: {len(chain)} step(s))", leg)
+            elif p != "cpu" and nominal_only(c, ep):
+                self.violate("noSilentDegradation", m, p,
+                             f"{leg} reports {ep} selected but ran no kernel on it "
+                             f"({cpu_kernels(c)} kernel(s) on CPU)", leg)
 
-    # Classification
-    allowed = set(gates_cfg["failureClassification"]["allowedClasses"])
-    needs = [cid for cid in recorded if cells[cid].get("status") in FAILING_STATUSES]
-    needs += [v["id"] for vs in violations.values() for v in vs]
-    unclassified, invalid, unknown = [], [], 0
-    for item in needs:
-        t = entries.get(item)
+    # -- zero-config
+
+    def check_auto(self, m: str) -> None:
+        auto = self.get(m, "auto", AUTO_LEG)
+        if auto is None:
+            return
+        ready = [p for p in self.providers if _status(self.get(m, p, "run-cold")) == "pass"]
+        if _status(auto) != "pass":
+            if ready:
+                self.violate("selectionCorrectness", m, "auto",
+                             f"zero-config run is {_status(auto)} while explicit run(s) passed: {', '.join(ready)}")
+            return
+        v = _verdict(auto)
+        for step in v.get("fallbackChain") or []:
+            short = EP_SHORT.get(step.get("provider"))
+            if short in ready:
+                self.violate("selectionCorrectness", m, "auto",
+                             f"zero-config rejected {short} ({step.get('reason')}) but its explicit run passed")
+        sel = EP_SHORT.get(v.get("selectedProvider"))
+        if sel not in (None, "cpu") and nominal_only(auto, v["selectedProvider"]):
+            really_ran = [p for p in ready if p not in ("cpu", sel)
+                          and not nominal_only(self.get(m, p, "run-cold"), EP_NAMES[p])]
+            self.violate("selectionCorrectness", m, "auto",
+                         f"zero-config selected {sel} but ran no kernel on it ({cpu_kernels(auto)} on CPU); "
+                         f"accelerators that did execute: {', '.join(really_ran) or 'none'}")
+        self.info.append(f"{m}: zero-config selected {sel or v.get('selectedProvider')}; "
+                         f"explicitly ready: {', '.join(ready) or 'none'}")
+
+    # -- run-wide gates
+
+    def survivability(self, recorded: list[str]) -> dict[str, Any]:
+        harness_errors = sorted(cid for cid in recorded if self.cells[cid].get("status") == "harness-error")
+        frac = len(recorded) / len(self.planned) if self.planned else 1.0
+        return {
+            "pass": frac >= self.cfg["harnessSurvivability"]["minRecordedFraction"] and not harness_errors,
+            "planned": len(self.planned), "recorded": len(recorded),
+            "missing": sorted(set(self.planned) - set(recorded)), "harnessErrors": harness_errors,
+        }
+
+    def classification_problem(self, item: str, allowed: set[str]) -> tuple[str | None, bool]:
+        """(problem or None, is_unknown) for one item that needs a triage class."""
+        t = self.entries.get(item)
         if not t:
-            unclassified.append(item)
-            continue
+            return "unclassified", False
         cls = t.get("class")
         if cls not in allowed:
-            invalid.append(f"{item}: class {cls!r} not allowed")
-        elif cls == "unknown":
-            unknown += 1
-            if not str(t.get("justification", "")).strip():
-                invalid.append(f"{item}: 'unknown' needs a justification")
-        elif not str(t.get("evidence", "")).strip():
-            invalid.append(f"{item}: class {cls} needs evidence (minimal repro or upstream link)")
-    unknown_frac = unknown / len(needs) if needs else 0.0
-    cls_ok = (not unclassified and not invalid
-              and unknown_frac <= gates_cfg["failureClassification"]["maxUnknownFraction"])
+            return f"{item}: class {cls!r} not allowed", False
+        if cls == "unknown":
+            ok = str(t.get("justification", "")).strip()
+            return (None if ok else f"{item}: 'unknown' needs a justification"), True
+        if not str(t.get("evidence", "")).strip():
+            return f"{item}: class {cls} needs evidence (minimal repro or upstream link)", False
+        return None, False
 
-    gates = {
-        "harnessSurvivability": {
-            "pass": surv_ok, "planned": len(planned), "recorded": len(recorded),
-            "missing": sorted(set(planned) - set(recorded)), "harnessErrors": harness_errors,
-        },
-        "failureClassification": {
-            "pass": cls_ok, "needing": len(needs), "unclassified": unclassified,
+    def classification(self, recorded: list[str]) -> dict[str, Any]:
+        cfg = self.cfg["failureClassification"]
+        allowed = set(cfg["allowedClasses"])
+        # A waiver is itself a triage entry, so waived violations are classified through it too.
+        needs = [cid for cid in recorded if self.cells[cid].get("status") in FAILING_STATUSES]
+        needs += [v["id"] for vs in self.violations.values() for v in vs]
+        unclassified, invalid, unknown = [], [], 0
+        for item in needs:
+            problem, is_unknown = self.classification_problem(item, allowed)
+            unknown += is_unknown
+            if problem == "unclassified":
+                unclassified.append(item)
+            elif problem:
+                invalid.append(problem)
+        unknown_frac = unknown / len(needs) if needs else 0.0
+        return {
+            "pass": not unclassified and not invalid and unknown_frac <= cfg["maxUnknownFraction"],
+            "needing": len(needs), "unclassified": unclassified,
             "invalid": invalid, "unknownFraction": round(unknown_frac, 4),
-        },
-    }
-    for gate, vs in violations.items():
-        unwaived = [v for v in vs if not v["waived"]]
-        gates[gate] = {"pass": len(unwaived) <= gates_cfg[gate]["maxUnwaivedViolations"],
-                       "violations": vs, "unwaived": len(unwaived)}
+        }
 
-    statuses: dict[str, int] = {}
-    for cid in recorded:
-        s = cells[cid].get("status", "?")
-        statuses[s] = statuses.get(s, 0) + 1
-    rehearsal = any(cells[c].get("rehearsal", True) for c in recorded) or not recorded
-    return {
-        "evaluatedUtc": utc_now(),
-        "rehearsal": rehearsal,
-        "pass": all(g["pass"] for g in gates.values()),
-        "statusCounts": statuses,
-        "gates": gates,
-        "info": info,
-    }
+    def run(self) -> dict[str, Any]:
+        for m in self.models:
+            for p in self.providers:
+                self.check_compile_truth(m, p)
+                self.check_degradation(m, p)
+            self.check_auto(m)
+        recorded = [cid for cid in self.planned if cid in self.cells]
+        gates = {"harnessSurvivability": self.survivability(recorded),
+                 "failureClassification": self.classification(recorded)}
+        for gate, vs in self.violations.items():
+            unwaived = sum(1 for v in vs if not v["waived"])
+            gates[gate] = {"pass": unwaived <= self.cfg[gate]["maxUnwaivedViolations"],
+                           "violations": vs, "unwaived": unwaived}
+        statuses: dict[str, int] = {}
+        for cid in recorded:
+            s = self.cells[cid].get("status", "?")
+            statuses[s] = statuses.get(s, 0) + 1
+        return {
+            "evaluatedUtc": utc_now(),
+            "rehearsal": not recorded or any(self.cells[c].get("rehearsal", True) for c in recorded),
+            "pass": all(g["pass"] for g in gates.values()),
+            "statusCounts": statuses,
+            "gates": gates,
+            "info": self.info,
+        }
+
+
+def evaluate(out: Path, thresholds: dict[str, Any], triage: dict[str, Any]) -> dict[str, Any]:
+    return GateEvaluator(out, thresholds, triage).run()
 
 
 # ---------------------------------------------------------------- commands
@@ -900,7 +964,11 @@ def cmd_run(args: argparse.Namespace) -> int:
 def cmd_gate(args: argparse.Namespace) -> int:
     out = Path(args.results)
     triage = load_json(Path(args.triage)) if args.triage else {}
-    result = evaluate(out, load_json(THRESHOLDS_PATH), triage)
+    try:
+        result = evaluate(out, load_json(THRESHOLDS_PATH), triage)
+    except ValueError as ex:
+        print(f"cannot evaluate {out}: {ex}", file=sys.stderr)
+        return 2
     write_json_atomic(out / "gates.json", result)
     if result["rehearsal"]:
         print("REHEARSAL results: not evidence for the compatibility matrix")

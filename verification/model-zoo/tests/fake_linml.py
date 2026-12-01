@@ -50,6 +50,9 @@ def act(behavior):
 def main():
     args = sys.argv[1:]
     scenario = json.loads(Path(os.environ["FAKE_LINML_SCENARIO"]).read_text())
+    if not args:
+        print("Error: no command given", file=sys.stderr)
+        return 2
     cmd = args[0]
 
     if cmd == "--version":
@@ -61,13 +64,20 @@ def main():
                           "opsetImports": [{"domain": "", "version": 17}], "graph": {"nodeCount": 2}}))
         return 0
     if cmd == "cache":
-        if args[1] == "clear":
+        sub = args[1] if len(args) > 1 else None
+        if sub == "clear":
             for p in artifacts():
                 p.unlink()
             print(json.dumps({"deleted": 0}))
             return 0
-        print(json.dumps({"count": len(artifacts()), "entries": [{"provider": p.stem} for p in artifacts()]}))
-        return 0
+        if sub == "list":
+            if scenario.get("cacheListFails"):
+                print("Error: cache root unreadable", file=sys.stderr)
+                return 1
+            print(json.dumps({"count": len(artifacts()), "entries": [{"provider": p.stem} for p in artifacts()]}))
+            return 0
+        print(f"Error: unsupported cache subcommand {sub!r}", file=sys.stderr)
+        return 2
     if cmd == "compile":
         provider = arg(args, "--provider")
         behavior = scenario.get("compile", {}).get(provider, "unsupported")

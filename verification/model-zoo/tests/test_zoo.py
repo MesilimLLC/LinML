@@ -313,6 +313,25 @@ def test_triage_waives_only_with_evidence_and_unknown_needs_justification(tmp_pa
 
 
 @POSIX
+def test_unverified_cold_state_is_a_harness_error_that_stops_the_chain(tmp_path, fake_cli, monkeypatch):
+    scenario = {"cacheListFails": True, "run": {"cuda": "pass", "auto": "pass"},
+                "compile": {"cuda": "compiled"}, "auto": {"selected": "cuda"}}
+    _, cells = run_matrix(tmp_path, fake_cli, scenario, ["cuda"], monkeypatch)
+    assert cells["m/cuda/run-cold"]["status"] == "harness-error"
+    assert "'cache list' failed" in cells["m/cuda/run-cold"]["verdict"]["reason"]
+    for leg in ("compile-strict", "compile-partial", "run-warm"):
+        assert cells[f"m/cuda/{leg}"]["status"] == "not-run"
+        assert "harness error" in cells[f"m/cuda/{leg}"]["verdict"]["reason"]
+
+
+def test_gate_rejects_plans_naming_unknown_providers(tmp_path):
+    zoo.write_json_atomic(tmp_path / "plan.json", {"cells": ["m/tpu/run-cold"]})
+    with pytest.raises(ValueError, match="tpu"):
+        zoo.evaluate(tmp_path, THRESHOLDS, {})
+    assert zoo.main(["gate", str(tmp_path)]) == 2
+
+
+@POSIX
 def test_cold_leg_uses_an_isolated_cache_root(tmp_path, fake_cli, monkeypatch):
     real_cache = tmp_path / "real-cache"
     monkeypatch.setenv("XDG_CACHE_HOME", str(real_cache))
