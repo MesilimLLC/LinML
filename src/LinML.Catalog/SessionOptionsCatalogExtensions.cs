@@ -74,7 +74,7 @@ public static class SessionOptionsCatalogExtensions
                 else if (provider.Id == LinML.Contracts.ProviderId.Tensorrt)
                 {
                     using var tensorrtOptions = new OrtTensorRTProviderOptions();
-                    tensorrtOptions.UpdateOptions(optDict);
+                    tensorrtOptions.UpdateOptions(TensorRtDefaults.WithDefaults(optDict));
                     options.AppendExecutionProvider_Tensorrt(tensorrtOptions);
                 }
                 else
