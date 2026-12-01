@@ -57,23 +57,7 @@ public sealed class OnnxInferenceSession : IInferenceSession
         using var results = _session.Run(namedInputs);
 
         // Extract outputs
-        var outputs = new List<TensorOutput>();
-        foreach (var result in results)
-        {
-            var tensor = result.AsTensor<float>();
-            var shape = tensor.Dimensions.ToArray();
-            var data = tensor.ToArray();
-
-            outputs.Add(new TensorOutput
-            {
-                Name = result.Name,
-                DataType = TensorDataType.Float32,
-                Shape = shape,
-                Data = data
-            });
-        }
-
-        return outputs;
+        return results.Select(OutputTensorReader.Read).ToList();
     }
 
     private static NamedOnnxValue CreateNamedOnnxValue(TensorInput input)

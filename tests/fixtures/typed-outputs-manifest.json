@@ -1,0 +1,39 @@
+{
+  "$schema": "https://linml.dev/schemas/fixture-manifest-v1.json",
+  "name": "typed-outputs-tiny",
+  "description": "One float32 input cast to int64, int32 and float16 outputs, for non-float output handling",
+  "architecture": {
+    "ops": ["Cast"],
+    "opset": 17
+  },
+  "inputs": [
+    {
+      "name": "x",
+      "type": "float32",
+      "shape": [3, 2]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "as_int64",
+      "type": "int64",
+      "shape": [3, 2]
+    },
+    {
+      "name": "as_int32",
+      "type": "int32",
+      "shape": [3, 2]
+    },
+    {
+      "name": "as_float16",
+      "type": "float16",
+      "shape": [3, 2]
+    }
+  ],
+  "testInput": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+  "expectedOutput": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+  "sha256": "fb2bce5c8b6ccb322c134c14cff0be72dd13d63ab11058252f74ba80eac2aabe",
+  "sizeBytes": 284,
+  "generatedBy": "bash scripts/fetch-test-fixture.sh (embeds a BCL-only C# generator; Cast to int64, int32 and float16, opset 17, IR 10)",
+  "license": "Self-generated, no external license"
+}
