@@ -617,6 +617,18 @@ public class ProviderArgsTests : IDisposable
         Assert.Equal(custom, Assert.Single(result).Value);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("cpu")]
+    public void ResolveSessionEpLibraries_MalformedEnvEntry_Throws(string? provider)
+    {
+        // The native entry point relies on this to reject a malformed LINML_EP_LIBRARIES.
+        Environment.SetEnvironmentVariable(ProviderArgs.EpLibrariesEnvVar, "not-a-mapping");
+
+        Assert.Throws<ArgumentException>(() =>
+            ProviderArgs.ResolveSessionEpLibraries([], ProviderArgs.ParseProvider(provider)));
+    }
+
     [Fact]
     public void ResolveAndRegisterSessionEpLibraries_InheritedFailure_IsSkippedWithWarning()
     {
