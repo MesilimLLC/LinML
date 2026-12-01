@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using LinML.Catalog;
 using LinML.Contracts;
 
@@ -19,6 +20,11 @@ internal static class HostNotes
             || IsCommandOnPath("rocm-smi");
         return hasKfd && hasRocmUserspace;
     }
+
+    internal static string? PlatformNote(PluginPackageSpec spec) =>
+        OperatingSystem.IsLinux()
+            ? ArchitectureNote(spec, RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant())
+            : $"available for linux-{spec.Architecture} only; this host is {RuntimeInformation.OSDescription}.";
 
     /// <summary>
     /// Why a plugin cannot run on a host of <paramref name="hostArchitecture"/> (<c>x64</c> or <c>arm64</c>),

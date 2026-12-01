@@ -13,6 +13,9 @@ public sealed class WslProbeCollection;
 [Collection("WslProbe")]
 public class WslVariantTests : IDisposable
 {
+    // These tests fake registration and exercise the stock runtime lookup, independent of the ABI.
+    private static readonly PluginPackageSpec WslBuild = KnownPlugins.TensorrtRtxWsl2 with { MinimumGlibc = null };
+
     private readonly Func<bool> _probeBefore = PluginExecutionProvider.WslProbe;
     private readonly Func<bool> _dxgBefore = PluginExecutionProvider.DxgProbe;
     private readonly Func<string, string?> _envBefore = PluginExecutionProvider.EnvReader;
@@ -44,7 +47,7 @@ public class WslVariantTests : IDisposable
         Vendor(root.Path, KnownPlugins.TensorrtRtxWsl2);
         var registrar = new FakeRegistrar();
         var provider = new PluginExecutionProvider(
-            KnownPlugins.TensorrtRtxLinuxX64, root.Path, new PluginInstaller(), registrar, () => true);
+            KnownPlugins.TensorrtRtxLinuxX64, root.Path, new PluginInstaller(), registrar, () => true, WslBuild);
 
         bool registered = provider.TryRegister(out string? reason);
 
@@ -61,7 +64,7 @@ public class WslVariantTests : IDisposable
         Vendor(root.Path, KnownPlugins.TensorrtRtxWsl2);
         var registrar = new FakeRegistrar();
         var provider = new PluginExecutionProvider(
-            KnownPlugins.TensorrtRtxLinuxX64, root.Path, new PluginInstaller(), registrar, () => true);
+            KnownPlugins.TensorrtRtxLinuxX64, root.Path, new PluginInstaller(), registrar, () => true, WslBuild);
 
         Assert.Equal(KnownPlugins.TensorrtRtxWsl2.LibraryPath(root.Path), provider.LibraryPath);
         bool registered = provider.TryRegister(out _);
@@ -555,6 +558,51 @@ public class WslEnsureReadyTests : IDisposable
 
 public class EnvScriptTests
 {
+    private static readonly string? Bash = FindBash();
+
+    private static string? FindBash()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return "bash";
+        }
+
+        // Git Bash can read Windows fixture paths. The system bash.exe launches WSL instead.
+        foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "")
+                     .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string bin = string.Equals(Path.GetFileName(dir), "cmd", StringComparison.OrdinalIgnoreCase)
+                ? Path.Combine(dir, "..", "usr", "bin")
+                : dir;
+            string bash = Path.Combine(bin, "bash.exe");
+            if (File.Exists(bash) && File.Exists(Path.Combine(bin, "cygpath.exe")))
+            {
+                return Path.GetFullPath(bash);
+            }
+        }
+
+        return null;
+    }
+
+    public sealed class BashFactAttribute : FactAttribute
+    {
+        public BashFactAttribute()
+        {
+            if (Bash is null) Skip = "This shell integration test requires Git Bash on Windows.";
+        }
+    }
+
+    public sealed class BashTheoryAttribute : TheoryAttribute
+    {
+        public BashTheoryAttribute()
+        {
+            if (Bash is null) Skip = "This shell integration test requires Git Bash on Windows.";
+        }
+    }
+
+    // Git Bash accepts drive-qualified Windows paths with forward slashes.
+    private static string BashPath(string path) => path.Replace(Path.DirectorySeparatorChar, '/');
+
     private static string RepoRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
@@ -569,17 +617,19 @@ public class EnvScriptTests
     }
 
     /// <summary>Sources env-gpu-deps.sh in bash against a fake DEPS tree and returns LINML_EP_LIBRARIES.</summary>
-    private static string Source(string deps, string? previous)
+    private static async Task<string> Source(string deps, string? previous)
     {
-        var psi = new ProcessStartInfo("bash")
+        var psi = new ProcessStartInfo(Bash!)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
         };
         psi.ArgumentList.Add("-c");
-        psi.ArgumentList.Add($"source '{Path.Combine(RepoRoot(), "scripts", "env-gpu-deps.sh")}' >/dev/null 2>&1; printf %s \"$LINML_EP_LIBRARIES\"");
-        psi.Environment["DEPS"] = deps;
+        psi.ArgumentList.Add("""source "$1" >/dev/null && printf '%s' "$LINML_EP_LIBRARIES" """);
+        psi.ArgumentList.Add("bash");
+        psi.ArgumentList.Add(BashPath(Path.Combine(RepoRoot(), "scripts", "env-gpu-deps.sh")));
+        psi.Environment["DEPS"] = BashPath(deps);
         psi.Environment.Remove("TRT_RTX_CUSTOM_EP");
         if (previous is null)
         {
@@ -591,9 +641,11 @@ public class EnvScriptTests
         }
 
         using var process = Process.Start(psi)!;
-        string output = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-        return output;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var errors = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        Assert.True(process.ExitCode == 0, await errors);
+        return await output;
     }
 
     private static string FakeDeps(TempDir root)
@@ -604,30 +656,30 @@ public class EnvScriptTests
         return root.Path;
     }
 
-    [Fact]
-    public void Resourcing_DropsTheStaleOpenVinoAlias_AndKeepsOtherMappings()
+    [BashFact]
+    public async Task Resourcing_DropsTheStaleOpenVinoAlias_AndKeepsOtherMappings()
     {
         using var root = new TempDir();
         string deps = FakeDeps(root);
 
-        string result = Source(deps, "openvino=/old/path.so;QNNExecutionProvider=/q.so");
+        string result = await Source(deps, "openvino=/old/path.so;QNNExecutionProvider=/q.so");
 
         string ov = Path.Combine(deps, "ep-plugins", "openvino", "onnxruntime_ep_openvino", "libonnxruntime_providers_openvino_plugin.so");
         var pairs = result.Split(';');
         Assert.DoesNotContain(pairs, p => p.StartsWith("openvino=", StringComparison.Ordinal));
-        Assert.Contains($"linml.openvino={ov}", pairs);
+        Assert.Contains($"linml.openvino={BashPath(ov)}", pairs);
         Assert.Contains("QNNExecutionProvider=/q.so", pairs);
     }
 
-    [Theory]
+    [BashTheory]
     [InlineData("linml.openvino=/my/custom.so")]
     [InlineData("OpenVINOExecutionProvider=/my/custom.so")]
-    public void Resourcing_KeepsAnIntentionalCanonicalOpenVinoOverride(string mapping)
+    public async Task Resourcing_KeepsAnIntentionalCanonicalOpenVinoOverride(string mapping)
     {
         using var root = new TempDir();
         string deps = FakeDeps(root);
 
-        string result = Source(deps, mapping + ";openvino=/old/path.so");
+        string result = await Source(deps, mapping + ";openvino=/old/path.so");
 
         var pairs = result.Split(';');
         Assert.Contains(mapping, pairs);
@@ -636,13 +688,13 @@ public class EnvScriptTests
             || p.StartsWith("OpenVINOExecutionProvider=", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void FirstSource_RegistersOpenVinoUnderTheCatalogName()
+    [BashFact]
+    public async Task FirstSource_RegistersOpenVinoUnderTheCatalogName()
     {
         using var root = new TempDir();
         string deps = FakeDeps(root);
 
-        string result = Source(deps, previous: null);
+        string result = await Source(deps, previous: null);
 
         Assert.StartsWith("linml.openvino=", result, StringComparison.Ordinal);
     }

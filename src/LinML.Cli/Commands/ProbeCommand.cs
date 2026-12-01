@@ -93,9 +93,8 @@ public static partial class ProbeCommand
     private static ProbeRow ProbeOne(
         string provider, string model, string inputs, double[] expected, string expectedDisplay, int timeoutSeconds, bool noCache)
     {
-        // Bump the probe generation whenever the verdict shape changes so cached
-        // entries from an older schema re-probe instead of answering half-empty.
-        string fingerprint = $"{provider}|ort-probe-v5|{Environment.OSVersion.Platform}|{RuntimeInformation()}/{MachineArch()}|ort-{LinML.Catalog.PluginLibraryRegistry.OrtVersion}|ep-{EpBuildIdentity(provider)}|drv-{DriverVersion()}";
+        // Invalidate verdicts cached before the child executable was resolved correctly.
+        string fingerprint = $"{provider}|ort-probe-v6|{Environment.OSVersion.Platform}|{RuntimeInformation()}/{MachineArch()}|ort-{LinML.Catalog.PluginLibraryRegistry.OrtVersion}|ep-{EpBuildIdentity(provider)}|drv-{DriverVersion()}";
         string cachePath = CacheFilePath();
         var cache = LoadCache(cachePath);
         if (!noCache && cache.TryGetValue(fingerprint, out ProbeCacheEntry? hit)
@@ -128,15 +127,7 @@ public static partial class ProbeCommand
     /// </summary>
     private static (string Status, string Detail) CompileChild(string provider, string model, int timeoutSeconds)
     {
-        string self = ResolveSelfExecutable();
-        var psi = new ProcessStartInfo
-        {
-            FileName = self,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            WorkingDirectory = Path.GetDirectoryName(model)!,
-        };
+        var psi = CreateChildStartInfo(model);
         psi.ArgumentList.Add("compile");
         psi.ArgumentList.Add("--model");
         psi.ArgumentList.Add(model);
@@ -181,39 +172,44 @@ public static partial class ProbeCommand
         }
     }
 
-    /// <summary>
-    /// Resolves a re-enterable CLI executable. Prefers the apphost next to the
-    /// running assembly: under <c>dotnet linml.dll</c> or a test host ProcessPath
-    /// is the muxer/test runner, which cannot re-enter the CLI.
-    /// </summary>
-    private static string ResolveSelfExecutable()
+    private static ProcessStartInfo CreateChildStartInfo(string model)
     {
-        string baseDir = AppContext.BaseDirectory;
-        if (!string.IsNullOrEmpty(baseDir))
+        string appHost = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "linml.exe" : "linml");
+        var psi = new ProcessStartInfo
         {
-            string candidate = Path.Combine(baseDir, "linml");
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
+            FileName = appHost,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            // ORT writes profiles into the child's working directory, so use the writable fixture directory.
+            WorkingDirectory = Path.GetDirectoryName(model)!,
+        };
+
+        if (File.Exists(appHost))
+        {
+            return psi;
         }
-        return Environment.ProcessPath ?? "linml";
+
+        string? processPath = Environment.ProcessPath;
+        string dotnetName = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
+        bool usingMuxer = string.Equals(Path.GetFileName(processPath), dotnetName, StringComparison.OrdinalIgnoreCase);
+        var cliAssembly = typeof(ProbeCommand).Assembly;
+        if (processPath is not null && !usingMuxer && System.Reflection.Assembly.GetEntryAssembly() == cliAssembly)
+        {
+            // A published apphost may have been renamed.
+            psi.FileName = processPath;
+            return psi;
+        }
+
+        // Framework-dependent builds can omit the apphost. ProcessPath can also be a test runner.
+        psi.FileName = usingMuxer ? processPath! : Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? dotnetName;
+        psi.ArgumentList.Add(cliAssembly.Location);
+        return psi;
     }
 
     private static (string Status, string Detail) RunChild(string provider, string model, string inputs, double[] expected, string expectedDisplay, int timeoutSeconds)
     {
-        string self = ResolveSelfExecutable();
-        var psi = new ProcessStartInfo
-        {
-            FileName = self,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            // ORT profiling writes its trace into the child's working directory; run the
-            // child from the (writable, temporary) fixture directory so probing still
-            // works when invoked from a read-only working directory.
-            WorkingDirectory = Path.GetDirectoryName(model)!,
-        };
+        var psi = CreateChildStartInfo(model);
         psi.ArgumentList.Add("run");
         psi.ArgumentList.Add("--model");
         psi.ArgumentList.Add(model);

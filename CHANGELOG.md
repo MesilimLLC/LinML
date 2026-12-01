@@ -13,6 +13,13 @@ All notable changes to LinML are documented here. This project follows [Semantic
 - ONNX Runtime 1.32 across all pins, execution-verified bitwise-correct on cpu/cuda/trt-rtx.
 - Probe cache honors XDG_CACHE_HOME and tolerates read-only homes and working directories.
 
+## [0.7.1] - 2026-12-01
+
+### Fixed
+- Windows Release tests now exercise Linux setup recommendations with an explicit host-platform fixture and report unsupported plugin platforms accurately.
+- Probe and serve subprocess tests launch the CLI apphost or DLL correctly on Windows. Probe falls back to the framework-dependent DLL when no apphost is present.
+- Windows shell integration tests use Git Bash when available, TensorRT-RTX fake registration tests avoid Linux-only ABI checks, and provider listing tests account for unsupported platforms.
+
 ## [0.7.0] - 2026-12-01
 
 ### Added

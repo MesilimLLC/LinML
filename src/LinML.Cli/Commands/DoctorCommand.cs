@@ -4,7 +4,6 @@ using LinML.Contracts;
 using LinML.Runtime.Onnx;
 using Microsoft.Extensions.DependencyInjection;
 using System.CommandLine;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -124,9 +123,8 @@ public static class DoctorCommand
                     var spec = KnownPlugins.All.FirstOrDefault(k => k.Id == p.Id);
                     var libPath = p.LibraryPath ?? (spec is not null ? spec.FindLibrary(root) : null);
 
-                    // A plugin whose hardware this host lacks is not applicable whether or not its library is
-                    // installed: installing it or registering it cannot make it run here, so no install hint.
-                    string? gap = (spec is null ? null : SetupCommand.ArchitectureNote(spec, RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()))
+                    // Report platform and hardware requirements even for plugins that are not installed.
+                    string? gap = (spec is null ? null : HostNotes.PlatformNote(spec))
                         ?? SetupCommand.MigraphXHardwareNote(p.Id, amdRocm);
                     if (gap is not null)
                     {
