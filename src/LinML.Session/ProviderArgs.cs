@@ -393,44 +393,55 @@ public static class ProviderArgs
         ProviderId? requiredProvider = null,
         TextWriter? warnings = null)
     {
-        var explicitKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var explicitKeys = CommandLineKeys(epLibraryArgs);
+        var registered = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (name, path) in epLibraries)
+        {
+            bool required = explicitKeys.Contains(name)
+                || (requiredProvider is not null && IsRequiredMapping(name, requiredProvider));
+            if (required)
+            {
+                EnsureEpLibrariesRegistered(new Dictionary<string, string> { [name] = path });
+                registered[name] = path;
+            }
+            else if (TryRegisterEpLibrary(name, path, warnings))
+            {
+                registered[name] = path;
+            }
+        }
+        return registered;
+    }
+
+    private static HashSet<string> CommandLineKeys(IEnumerable<string> epLibraryArgs)
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var arg in epLibraryArgs)
         {
             var eq = arg.IndexOf('=');
             if (eq > 0)
             {
-                explicitKeys.Add(arg[..eq].Trim());
+                keys.Add(arg[..eq].Trim());
             }
         }
+        return keys;
+    }
 
-        var requiredSpec = requiredProvider is null
-            ? null
-            : LinML.Catalog.KnownPlugins.All.FirstOrDefault(p => p.Id == requiredProvider);
+    private static bool IsRequiredMapping(string name, ProviderId requiredProvider) =>
+        KnownPlugins.All.Any(spec => spec.Id == requiredProvider && IsMappingFor(name, spec))
+        || string.Equals(name, requiredProvider.Value, StringComparison.OrdinalIgnoreCase);
 
-        var registered = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (name, path) in epLibraries)
+    private static bool TryRegisterEpLibrary(string name, string path, TextWriter? warnings)
+    {
+        try
         {
-            bool required = explicitKeys.Contains(name)
-                || (requiredSpec is not null && IsMappingFor(name, requiredSpec))
-                || (requiredProvider is not null && string.Equals(name, requiredProvider.Value, StringComparison.OrdinalIgnoreCase));
-            if (required)
-            {
-                EnsureEpLibrariesRegistered(new Dictionary<string, string> { [name] = path });
-                registered[name] = path;
-                continue;
-            }
-
-            try
-            {
-                PluginEpRegistry.EnsureRegistered(new Dictionary<string, string> { [name] = path });
-                registered[name] = path;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                warnings?.WriteLine($"Warning: skipping EP plugin library '{name}' ({path}): {ex.Message}");
-            }
+            PluginEpRegistry.EnsureRegistered(new Dictionary<string, string> { [name] = path });
+            return true;
         }
-        return registered;
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            warnings?.WriteLine($"Warning: skipping EP plugin library '{name}' ({path}): {ex.Message}");
+            return false;
+        }
     }
 
     /// <summary>
