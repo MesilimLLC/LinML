@@ -211,12 +211,9 @@ public static class NativeExports
 
         try
         {
-            // Same resolution as `linml run`: all vendored plugins for auto selection.
-            var resolved = preferred is null
-                ? ProviderArgs.ResolveAllVendoredEpLibraries(Array.Empty<string>())
-                : ProviderArgs.ResolveEpLibraries(Array.Empty<string>(), preferred);
-            epLibraries = ProviderArgs.RegisterEpLibraries(
-                resolved, Array.Empty<string>(), requiredProvider: preferred);
+            // Same resolution as `linml run`; skipped libraries are reported on stderr.
+            epLibraries = ProviderArgs.ResolveAndRegisterSessionEpLibraries(
+                Array.Empty<string>(), preferred, warnings: Console.Error);
             return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -259,7 +256,8 @@ public static class NativeExports
         error = null;
         try
         {
-            epLibraries = ProviderArgs.RegisterEpLibraries(inherited, Array.Empty<string>());
+            epLibraries = ProviderArgs.RegisterEpLibraries(
+                inherited, Array.Empty<string>(), warnings: Console.Error);
             return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

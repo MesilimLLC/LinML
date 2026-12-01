@@ -559,6 +559,78 @@ public class ProviderArgsTests : IDisposable
     }
 
     [Fact]
+    public void ResolveSessionEpLibraries_NoPreferredProvider_ResolvesEveryVendoredApplicableSpec()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "linml-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tempRoot);
+            var applicable = KnownPlugins.All
+                .Where(spec => ProviderArgs.NotApplicableNote(spec.Id) is null)
+                .Select(spec => (Spec: spec, Path: VendorFakeLibrary(tempRoot, spec)))
+                .ToList();
+            Assert.NotEmpty(applicable);
+
+            var result = ProviderArgs.ResolveSessionEpLibraries([], preferred: null, customRoot: tempRoot);
+
+            Assert.All(applicable, entry => Assert.Equal(entry.Path, result[entry.Spec.RegistrationName]));
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ResolveSessionEpLibraries_PreferredProvider_ResolvesOnlyThatSpec()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "linml-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            foreach (var spec in KnownPlugins.All)
+            {
+                VendorFakeLibrary(tempRoot, spec);
+            }
+
+            var result = ProviderArgs.ResolveSessionEpLibraries([], ProviderId.TensorrtRtx, customRoot: tempRoot);
+
+            Assert.Equal(KnownPlugins.TensorrtRtx.RegistrationName, Assert.Single(result).Key);
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ResolveSessionEpLibraries_TrtRtxCustomEp_ReplacesInheritedMapping()
+    {
+        using var layout = new WslLayout(installPatched: false);
+        layout.SetEnv($"{KnownPlugins.TensorrtRtx.RegistrationName}={layout.Stock}");
+        var custom = Path.Combine(layout.Root, "custom", KnownPlugins.TensorrtRtx.LibraryFileName);
+        Directory.CreateDirectory(Path.GetDirectoryName(custom)!);
+        File.WriteAllText(custom, "custom");
+        Environment.SetEnvironmentVariable(ProviderArgs.TrtRtxCustomEpEnvVar, custom);
+
+        var result = ProviderArgs.ResolveSessionEpLibraries([], ProviderId.TensorrtRtx, layout.Root);
+
+        Assert.Equal(custom, Assert.Single(result).Value);
+    }
+
+    [Fact]
+    public void ResolveAndRegisterSessionEpLibraries_InheritedFailure_IsSkippedWithWarning()
+    {
+        Environment.SetEnvironmentVariable(ProviderArgs.EpLibrariesEnvVar, "bogus-session=/nonexistent/libbogus.so");
+        var warnings = new StringWriter();
+
+        // CPU has no catalog plugin, so only the inherited mapping is registered.
+        var registered = ProviderArgs.ResolveAndRegisterSessionEpLibraries([], ProviderId.Cpu, warnings);
+
+        Assert.Empty(registered);
+        Assert.Contains("skipping EP plugin library 'bogus-session'", warnings.ToString());
+    }
+
+    [Fact]
     public void ResolveAllVendoredEpLibraries_ResolvesEveryVendoredApplicableSpec()
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), "linml-test-" + Guid.NewGuid().ToString("N"));

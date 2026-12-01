@@ -155,6 +155,35 @@ public static class ProviderArgs
     }
 
     /// <summary>
+    /// The libraries an inference session needs. Zero-config (no preferred provider)
+    /// resolves every vendored plugin applicable to this host, so automatic device
+    /// selection ranks the full EP set rather than only the in-box providers; an explicit
+    /// provider resolves just that one. Registers nothing.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> ResolveSessionEpLibraries(
+        IEnumerable<string> args,
+        ProviderId? preferred,
+        string? customRoot = null) =>
+        preferred is null
+            ? ResolveAllVendoredEpLibraries(args, customRoot)
+            : ResolveEpLibraries(args, preferred, customRoot);
+
+    /// <summary>
+    /// <see cref="ResolveSessionEpLibraries"/> followed by <see cref="RegisterEpLibraries"/>:
+    /// the resolution shared by `linml run`, `linml serve` and the native library. Callers
+    /// handle failures, including any fallback to the inherited mappings.
+    /// </summary>
+    /// <returns>The libraries that registered.</returns>
+    public static IReadOnlyDictionary<string, string> ResolveAndRegisterSessionEpLibraries(
+        IReadOnlyCollection<string> args,
+        ProviderId? preferred,
+        TextWriter? warnings = null,
+        string? customRoot = null) =>
+        RegisterEpLibraries(
+            ResolveSessionEpLibraries(args, preferred, customRoot),
+            args, requiredProvider: preferred, warnings: warnings);
+
+    /// <summary>
     /// The mappings from LINML_EP_LIBRARIES overlaid with the --ep-library arguments,
     /// together with the keys named on the command line.
     /// </summary>
