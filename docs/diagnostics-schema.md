@@ -79,6 +79,8 @@ Returned by `linml doctor --json`.
 
 Returned by `linml run --json`. `requestedProvider` is `null` when no `--provider` was given (auto selection, best available); `fallbackOccurred` is then always `false`.
 
+In each entry of `outputs`, `dataType` is the element type of the model's output: `Float32`, `Float16`, `Int64` or `Int32`. `data` carries the values as float32 numbers whatever that type is. An integer that float32 cannot hold exactly (the first positive one is 16,777,217) fails the run with an error naming the output, so a number is never silently changed. Large values that are exact can print in exponent notation (1000000000 prints as `1E+09`). Other output types, such as `double`, `bool`, strings, sequences and maps, also fail with an error naming the output.
+
 ```json
 {
   "requestedProvider": "CUDAExecutionProvider",

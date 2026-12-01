@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <None Include="..\fixtures\model.onnx" CopyToOutputDirectory="PreserveNewest" Link="fixtures\model.onnx" />
+    <None Include="..\fixtures\typed-outputs.onnx" CopyToOutputDirectory="PreserveNewest" Link="fixtures\typed-outputs.onnx" />
   </ItemGroup>
 
 </Project>
