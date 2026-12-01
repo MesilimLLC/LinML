@@ -83,7 +83,11 @@ public class ProviderListingTests
 
             string reason = ProviderListing.NotListedReason(ProviderId.TensorrtRtx);
 
-            Assert.Contains("installed but failed to register", reason, StringComparison.Ordinal);
+            Assert.NotNull(PluginLibraryRegistry.RegistrationFailure(Path.GetFileName(library)));
+            bool supportsTrtRtx = OperatingSystem.IsLinux()
+                && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64;
+            string expected = supportsTrtRtx ? "installed but failed to register" : "is available for linux-";
+            Assert.Contains(expected, reason, StringComparison.Ordinal);
             Assert.DoesNotContain("catalog install", reason, StringComparison.Ordinal);
         }
         finally

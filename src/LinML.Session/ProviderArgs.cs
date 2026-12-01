@@ -155,6 +155,35 @@ public static class ProviderArgs
     }
 
     /// <summary>
+    /// The libraries an inference session needs. Zero-config (no preferred provider)
+    /// resolves every vendored plugin applicable to this host, so automatic device
+    /// selection ranks the full EP set rather than only the in-box providers; an explicit
+    /// provider resolves just that one. Registers nothing.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> ResolveSessionEpLibraries(
+        IEnumerable<string> args,
+        ProviderId? preferred,
+        string? customRoot = null) =>
+        preferred is null
+            ? ResolveAllVendoredEpLibraries(args, customRoot)
+            : ResolveEpLibraries(args, preferred, customRoot);
+
+    /// <summary>
+    /// <see cref="ResolveSessionEpLibraries"/> followed by <see cref="RegisterEpLibraries"/>:
+    /// the resolution shared by `linml run`, `linml serve` and the native library. Callers
+    /// handle failures, including any fallback to the inherited mappings.
+    /// </summary>
+    /// <returns>The libraries that registered.</returns>
+    public static IReadOnlyDictionary<string, string> ResolveAndRegisterSessionEpLibraries(
+        IReadOnlyCollection<string> args,
+        ProviderId? preferred,
+        TextWriter? warnings = null,
+        string? customRoot = null) =>
+        RegisterEpLibraries(
+            ResolveSessionEpLibraries(args, preferred, customRoot),
+            args, requiredProvider: preferred, warnings: warnings);
+
+    /// <summary>
     /// The mappings from LINML_EP_LIBRARIES overlaid with the --ep-library arguments,
     /// together with the keys named on the command line.
     /// </summary>
@@ -393,44 +422,55 @@ public static class ProviderArgs
         ProviderId? requiredProvider = null,
         TextWriter? warnings = null)
     {
-        var explicitKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var explicitKeys = CommandLineKeys(epLibraryArgs);
+        var registered = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (name, path) in epLibraries)
+        {
+            bool required = explicitKeys.Contains(name)
+                || (requiredProvider is not null && IsRequiredMapping(name, requiredProvider));
+            if (required)
+            {
+                EnsureEpLibrariesRegistered(new Dictionary<string, string> { [name] = path });
+                registered[name] = path;
+            }
+            else if (TryRegisterEpLibrary(name, path, warnings))
+            {
+                registered[name] = path;
+            }
+        }
+        return registered;
+    }
+
+    private static HashSet<string> CommandLineKeys(IEnumerable<string> epLibraryArgs)
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var arg in epLibraryArgs)
         {
             var eq = arg.IndexOf('=');
             if (eq > 0)
             {
-                explicitKeys.Add(arg[..eq].Trim());
+                keys.Add(arg[..eq].Trim());
             }
         }
+        return keys;
+    }
 
-        var requiredSpec = requiredProvider is null
-            ? null
-            : LinML.Catalog.KnownPlugins.All.FirstOrDefault(p => p.Id == requiredProvider);
+    private static bool IsRequiredMapping(string name, ProviderId requiredProvider) =>
+        KnownPlugins.All.Any(spec => spec.Id == requiredProvider && IsMappingFor(name, spec))
+        || string.Equals(name, requiredProvider.Value, StringComparison.OrdinalIgnoreCase);
 
-        var registered = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (name, path) in epLibraries)
+    private static bool TryRegisterEpLibrary(string name, string path, TextWriter? warnings)
+    {
+        try
         {
-            bool required = explicitKeys.Contains(name)
-                || (requiredSpec is not null && IsMappingFor(name, requiredSpec))
-                || (requiredProvider is not null && string.Equals(name, requiredProvider.Value, StringComparison.OrdinalIgnoreCase));
-            if (required)
-            {
-                EnsureEpLibrariesRegistered(new Dictionary<string, string> { [name] = path });
-                registered[name] = path;
-                continue;
-            }
-
-            try
-            {
-                PluginEpRegistry.EnsureRegistered(new Dictionary<string, string> { [name] = path });
-                registered[name] = path;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                warnings?.WriteLine($"Warning: skipping EP plugin library '{name}' ({path}): {ex.Message}");
-            }
+            PluginEpRegistry.EnsureRegistered(new Dictionary<string, string> { [name] = path });
+            return true;
         }
-        return registered;
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            warnings?.WriteLine($"Warning: skipping EP plugin library '{name}' ({path}): {ex.Message}");
+            return false;
+        }
     }
 
     /// <summary>

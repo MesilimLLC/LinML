@@ -124,9 +124,11 @@ jobs:
           python -c "import glob, zipfile; names = zipfile.ZipFile(glob.glob('dist/*.whl')[0]).namelist(); assert 'linml/_native/liblinml.so' in names, names; assert 'linml/_native/libonnxruntime.so' in names, names; print('wheel contains native library OK')"
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "stable"
+          # The Go bindings use only the standard library and have no go.sum.
+          cache: false
 
       - name: Go binding tests
         working-directory: bindings/go

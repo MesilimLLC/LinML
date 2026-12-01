@@ -124,10 +124,6 @@ internal static class InferencePipeline
             .SkipWhile(c => c != decision.SelectedProvider!)
             .ToList();
 
-        IReadOnlyList<TensorOutput>? outputs = null;
-        var selectedProvider = decision.SelectedProvider!;
-        var duration = TimeSpan.Zero;
-        IReadOnlyList<NodePlacement> nodePlacements = [];
         foreach (var attempt in attemptOrder)
         {
             IInferenceSession? attemptSession;
@@ -143,7 +139,7 @@ internal static class InferencePipeline
                 if (requireProvider)
                 {
                     return new ExecutionOutcome(
-                        false, 3, $"Required provider '{attempt}' unavailable: {ex.Message}",
+                        false, 3, RequiredProviderFailure(attempt, ex),
                         null, attempt, TimeSpan.Zero, fallbackChain, diagnostics);
                 }
                 fallbackChain.Add(new FallbackStep { Provider = attempt, Reason = ex.Message });
@@ -152,13 +148,12 @@ internal static class InferencePipeline
 
             using (attemptSession)
             {
+                IReadOnlyList<TensorOutput> outputs;
+                var stopwatch = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
-                    var stopwatch = System.Diagnostics.Stopwatch.StartNew();
                     outputs = attemptSession.Run(inputs);
                     stopwatch.Stop();
-                    duration = stopwatch.Elapsed;
-                    selectedProvider = attempt;
                 }
                 catch (Exception ex) when (!requireProvider && ex is not OperationCanceledException)
                 {
@@ -166,39 +161,42 @@ internal static class InferencePipeline
                     continue;
                 }
 
-                if (profile)
-                {
-                    nodePlacements = attemptSession.EndProfiling();
-                    diagnostics.Add(new DiagnosticEntry
-                    {
-                        Phase = "profile",
-                        Message = $"ORT profile written to {attemptSession.ProfilePath}",
-                        Severity = DiagnosticSeverity.Info
-                    });
-                    foreach (var placement in nodePlacements)
-                    {
-                        diagnostics.Add(new DiagnosticEntry
-                        {
-                            Phase = "profile",
-                            Message = $"Node '{placement.NodeName}' ran on {placement.Provider}",
-                            Severity = DiagnosticSeverity.Info
-                        });
-                    }
-                }
-                break;
+                IReadOnlyList<NodePlacement> nodePlacements = profile
+                    ? CollectProfile(attemptSession, diagnostics)
+                    : [];
+                return new ExecutionOutcome(
+                    true, 0, null, outputs, attempt, stopwatch.Elapsed, fallbackChain, diagnostics, nodePlacements);
             }
         }
 
-        if (outputs is null)
-        {
-            var attempted = string.Join(", ", fallbackChain.Select(f => f.Provider.ToString()));
-            return new ExecutionOutcome(
-                false, 1, $"All providers failed at execution: {attempted}",
-                null, selectedProvider, TimeSpan.Zero, fallbackChain, diagnostics, []);
-        }
-
+        var attempted = string.Join(", ", fallbackChain.Select(f => f.Provider.ToString()));
         return new ExecutionOutcome(
-            true, 0, null, outputs, selectedProvider, duration, fallbackChain, diagnostics, nodePlacements);
+            false, 1, $"All providers failed at execution: {attempted}",
+            null, decision.SelectedProvider!, TimeSpan.Zero, fallbackChain, diagnostics, []);
+    }
+
+    /// <summary>Ends profiling and records where the profile went and where each node ran.</summary>
+    private static IReadOnlyList<NodePlacement> CollectProfile(
+        IInferenceSession session,
+        List<DiagnosticEntry> diagnostics)
+    {
+        var nodePlacements = session.EndProfiling();
+        diagnostics.Add(new DiagnosticEntry
+        {
+            Phase = "profile",
+            Message = $"ORT profile written to {session.ProfilePath}",
+            Severity = DiagnosticSeverity.Info
+        });
+        foreach (var placement in nodePlacements)
+        {
+            diagnostics.Add(new DiagnosticEntry
+            {
+                Phase = "profile",
+                Message = $"Node '{placement.NodeName}' ran on {placement.Provider}",
+                Severity = DiagnosticSeverity.Info
+            });
+        }
+        return nodePlacements;
     }
 
     /// <summary>
@@ -247,7 +245,7 @@ internal static class InferencePipeline
                 if (requireProvider)
                 {
                     return new OpenSessionOutcome(
-                        false, 3, $"Required provider '{attempt}' unavailable: {ex.Message}",
+                        false, 3, RequiredProviderFailure(attempt, ex),
                         null, attempt, fallbackChain);
                 }
                 fallbackChain.Add(new FallbackStep { Provider = attempt, Reason = ex.Message });
@@ -266,6 +264,16 @@ internal static class InferencePipeline
     /// </summary>
     internal static string UnavailableReason(ProviderId candidate) =>
         ProviderListing.NotListedReason(candidate, installable: ProviderArgs.NotApplicableNote(candidate) is null);
+
+    /// <summary>
+    /// Exit-3 message for a required provider whose session could not be used. A provider that
+    /// claimed no nodes is present and working, just unable to run this model, so it is not
+    /// described as unavailable.
+    /// </summary>
+    internal static string RequiredProviderFailure(ProviderId attempt, Exception ex) =>
+        ex is ProviderClaimedNoNodesException
+            ? $"Required provider '{attempt}' cannot run this model: {ex.Message}"
+            : $"Required provider '{attempt}' unavailable: {ex.Message}";
 
     internal static string FormatSelectionFailure(string? failureReason, ProviderId? preferredProvider)
     {

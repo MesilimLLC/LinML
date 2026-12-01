@@ -280,15 +280,13 @@ public class ServeCommandTests
         }
 
         int port = GetAvailablePort();
-        string linmlDll = Path.Combine(AppContext.BaseDirectory, "linml.dll");
-        Assert.True(File.Exists(linmlDll), $"linml.dll not found at {linmlDll}");
+        string cli = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "linml.exe" : "linml");
+        Assert.True(File.Exists(cli), $"CLI apphost not found at {cli}");
 
-        string dotnetExe = Environment.ProcessPath ?? "dotnet";
-        var psi = new ProcessStartInfo(dotnetExe)
+        var psi = new ProcessStartInfo(cli)
         {
             ArgumentList =
             {
-                linmlDll,
                 "serve",
                 "--model", CliTestHost.Fixture("model.onnx"),
                 // CPU keeps startup inside the 10 s health poll below: on hosts with the
@@ -304,43 +302,57 @@ public class ServeCommandTests
         using var process = Process.Start(psi);
         Assert.NotNull(process);
 
-        using var client = new HttpClient();
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        using var client = new HttpClient(new HttpClientHandler { UseProxy = false });
         string baseUrl = $"http://127.0.0.1:{port}";
 
         try
         {
-            // Poll /health until server is up (up to 10 seconds)
+            using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             bool ready = false;
-            for (int i = 0; i < 100; i++)
+            try
             {
-                try
+                while (!process.HasExited)
                 {
-                    var resp = await client.GetAsync($"{baseUrl}/health");
-                    if (resp.IsSuccessStatusCode)
+                    try
                     {
-                        ready = true;
-                        break;
+                        using var response = await client.GetAsync($"{baseUrl}/health", startup.Token);
+                        if (response.IsSuccessStatusCode)
+                        {
+                            ready = true;
+                            break;
+                        }
                     }
+                    catch (HttpRequestException)
+                    {
+                        // The server may not be listening yet.
+                    }
+
+                    await Task.Delay(100, startup.Token);
                 }
-                catch
-                {
-                    await Task.Delay(100);
-                }
+            }
+            catch (OperationCanceledException) when (startup.IsCancellationRequested)
+            {
             }
 
             if (!ready)
             {
-                string stdErr = await process.StandardError.ReadToEndAsync();
-                string stdOut = await process.StandardOutput.ReadToEndAsync();
-                Assert.Fail($"Daemon failed to start within timeout. StdErr: {stdErr}, StdOut: {stdOut}");
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+
+                Assert.Fail($"Daemon failed to start. StdErr: {await stderr}, StdOut: {await stdout}");
             }
 
             // Send shutdown request
-            var shutdownResp = await client.PostAsync($"{baseUrl}/shutdown", new StringContent("{}", Encoding.UTF8, "application/json"));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var shutdownResp = await client.PostAsync($"{baseUrl}/shutdown",
+                new StringContent("{}", Encoding.UTF8, "application/json"), cts.Token);
             Assert.True(shutdownResp.IsSuccessStatusCode);
 
             // Verify process exits with code 0 within 5 seconds
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await process.WaitForExitAsync(cts.Token);
             Assert.Equal(0, process.ExitCode);
         }

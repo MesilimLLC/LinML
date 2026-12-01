@@ -116,6 +116,16 @@ jobs:
             -p:Version=${{ steps.version.outputs.version }} \
             -o dist/linml-linux-x64
 
+      # Restore and publish the NativeAOT x64 library before the ARM64 CLI
+      # restore updates shared project assets to the linux-arm64 target.
+      - name: Publish native library (linux-x64)
+        run: |
+          dotnet restore src/LinML.Native/LinML.Native.csproj --locked-mode
+          dotnet publish src/LinML.Native/LinML.Native.csproj \
+            -c Release -r linux-x64 --no-restore \
+            -p:Version=${{ steps.version.outputs.version }} \
+            -o artifacts/native/linux-x64
+
       # Publish standalone CLI (linux-arm64, self-contained)
       - name: Publish CLI (Self-contained linux-arm64)
         run: |
@@ -137,14 +147,6 @@ jobs:
           # The arm64 binary can't run on this x64 runner (Exec format error); it is
           # verified natively on the ARM64 runner in ci.yml. Just check it was produced.
           test -x dist/linml-linux-arm64/linml
-
-      - name: Publish native library (linux-x64)
-        run: |
-          dotnet restore src/LinML.Native/LinML.Native.csproj --locked-mode
-          dotnet publish src/LinML.Native/LinML.Native.csproj \
-            -c Release -r linux-x64 --no-restore \
-            -p:Version=${{ steps.version.outputs.version }} \
-            -o artifacts/native/linux-x64
 
       - name: Package CLI release assets
         run: |
@@ -292,7 +294,7 @@ jobs:
           dotnet publish src/LinML.Native/LinML.Native.csproj -c Release -r linux-x64 --no-restore -p:Version=${{ needs.build-and-test.outputs.version }} -o artifacts/native/linux-x64
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 

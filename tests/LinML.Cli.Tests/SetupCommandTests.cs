@@ -126,7 +126,7 @@ public class SetupCommandTests
             Cpu: new SetupCommand.CpuInfo("x64", "AMD", "Ryzen", 8, true),
             Devices: [new DeviceIdentity { Id = "gpu0", Name = "RTX 4090", Vendor = "NVIDIA", MemoryBytes = 24L * 1024 * 1024 * 1024 }],
             HasAmdRocm: false,
-            IsWsl2: false);
+            IsWsl2: false) { IsLinux = true };
 
         var recs = SetupCommand.DetermineRecommendations(hw, all: false);
 
@@ -144,7 +144,7 @@ public class SetupCommandTests
             Devices: [],
             HasAmdRocm: false,
             IsWsl2: false,
-            HasHexagonNpu: true);
+            HasHexagonNpu: true) { IsLinux = true };
 
         var recs = SetupCommand.DetermineRecommendations(hw, all: false);
 
@@ -160,7 +160,7 @@ public class SetupCommandTests
             Devices: [],
             HasAmdRocm: false,
             IsWsl2: false,
-            HasHexagonNpu: false);
+            HasHexagonNpu: false) { IsLinux = true };
 
         var recs = SetupCommand.DetermineRecommendations(hw, all: false);
 
@@ -177,7 +177,7 @@ public class SetupCommandTests
             Devices: [],
             HasAmdRocm: false,
             IsWsl2: false,
-            HasHexagonNpu: true);
+            HasHexagonNpu: true) { IsLinux = true };
 
         var recs = SetupCommand.DetermineRecommendations(hw, all: false);
 
@@ -244,7 +244,7 @@ public class SetupCommandTests
             Cpu: new SetupCommand.CpuInfo("x64", "AMD", "Threadripper", 32, true),
             Devices: [],
             HasAmdRocm: true,
-            IsWsl2: false);
+            IsWsl2: false) { IsLinux = true };
 
         var recs = SetupCommand.DetermineRecommendations(hw, all: false);
 
@@ -260,7 +260,7 @@ public class SetupCommandTests
             Cpu: new SetupCommand.CpuInfo("x64", "AMD", "AMD Ryzen 7 5700X3D", 16, true),
             Devices: [],
             HasAmdRocm: false,
-            IsWsl2: false);
+            IsWsl2: false) { IsLinux = true };
 
         var recs = SetupCommand.DetermineRecommendations(hw, all: true);
 
@@ -276,7 +276,7 @@ public class SetupCommandTests
             Cpu: new SetupCommand.CpuInfo("x64", "AMD", "Threadripper", 32, true),
             Devices: [],
             HasAmdRocm: true,
-            IsWsl2: false);
+            IsWsl2: false) { IsLinux = true };
 
         var recs = SetupCommand.DetermineRecommendations(hw, all: true);
 
@@ -308,7 +308,7 @@ public class SetupCommandTests
             Cpu: new SetupCommand.CpuInfo("x64", "Intel", "Core i9", 16, true),
             Devices: [new DeviceIdentity { Id = "gpu0", Name = "NVIDIA GeForce RTX 5070", Vendor = "NVIDIA", MemoryBytes = 12L * 1024 * 1024 * 1024 }],
             HasAmdRocm: false,
-            IsWsl2: true);
+            IsWsl2: true) { IsLinux = true };
 
         var recs = SetupCommand.DetermineRecommendations(hw, all: false);
 
@@ -324,7 +324,7 @@ public class SetupCommandTests
             Cpu: new SetupCommand.CpuInfo("x64", "Intel", "Core i7", 8, true),
             Devices: [new DeviceIdentity { Id = "gpu0", Name = "GeForce GTX 1080 Ti", Vendor = "NVIDIA", MemoryBytes = 11L * 1024 * 1024 * 1024 }],
             HasAmdRocm: false,
-            IsWsl2: false);
+            IsWsl2: false) { IsLinux = true };
 
         var recs = SetupCommand.DetermineRecommendations(hw, all: false);
 
@@ -339,7 +339,7 @@ public class SetupCommandTests
             Cpu: new SetupCommand.CpuInfo("x64", "AMD", "AMD Ryzen 7 5700X3D", 16, true),
             Devices: [],
             HasAmdRocm: false,
-            IsWsl2: false);
+            IsWsl2: false) { IsLinux = true };
 
         Assert.DoesNotContain(SetupCommand.DetermineRecommendations(hw, all: false), r => r.ShortName == "openvino");
         var skipped = Assert.Single(SetupCommand.DescribeSkippedRecommendations(hw, all: false));
@@ -351,9 +351,9 @@ public class SetupCommandTests
     public void DetermineRecommendations_IntelCpu_SelectsOpenVino_AllOverridesGate()
     {
         var intel = new SetupCommand.HostHardwareInfo(
-            Cpu: new SetupCommand.CpuInfo("x64", "Intel", "Xeon", 32, true), Devices: [], HasAmdRocm: false, IsWsl2: false);
+            Cpu: new SetupCommand.CpuInfo("x64", "Intel", "Xeon", 32, true), Devices: [], HasAmdRocm: false, IsWsl2: false) { IsLinux = true };
         var amd = new SetupCommand.HostHardwareInfo(
-            Cpu: new SetupCommand.CpuInfo("x64", "AMD", "EPYC", 32, true), Devices: [], HasAmdRocm: false, IsWsl2: false);
+            Cpu: new SetupCommand.CpuInfo("x64", "AMD", "EPYC", 32, true), Devices: [], HasAmdRocm: false, IsWsl2: false) { IsLinux = true };
 
         Assert.Contains(SetupCommand.DetermineRecommendations(intel, all: false), r => r.ShortName == "openvino");
         Assert.Empty(SetupCommand.DescribeSkippedRecommendations(intel, all: false));
@@ -376,7 +376,7 @@ public class SetupCommandTests
             Cpu: new SetupCommand.CpuInfo("x64", "AMD", "Ryzen", 8, true),
             Devices: [new DeviceIdentity { Id = "gpu0", Name = "NVIDIA GeForce RTX 5070", Vendor = "NVIDIA", MemoryBytes = 12L * 1024 * 1024 * 1024 }],
             HasAmdRocm: false,
-            IsWsl2: isWsl2);
+            IsWsl2: isWsl2) { IsLinux = true };
 
         var deps = SetupCommand.DetermineGpuDependencies(hw, all: false);
 
@@ -387,7 +387,7 @@ public class SetupCommandTests
     public void DetermineGpuDependencies_NoNvidiaGpu_SelectsNothing_EvenWithAll()
     {
         var hw = new SetupCommand.HostHardwareInfo(
-            Cpu: new SetupCommand.CpuInfo("x64", "Intel", "Xeon", 8, true), Devices: [], HasAmdRocm: false, IsWsl2: false);
+            Cpu: new SetupCommand.CpuInfo("x64", "Intel", "Xeon", 8, true), Devices: [], HasAmdRocm: false, IsWsl2: false) { IsLinux = true };
 
         // Multi-gigabyte NVIDIA wheels that need pip are never pulled onto a non-NVIDIA host.
         Assert.Empty(SetupCommand.DetermineGpuDependencies(hw, all: false));
@@ -465,7 +465,7 @@ public class SetupCommandTests
             Cpu: new SetupCommand.CpuInfo("x64", "AMD", "Ryzen", 8, true),
             Devices: [new DeviceIdentity { Id = "card0", Name = "Intel GPU (card0)", Vendor = "Intel" }],
             HasAmdRocm: false,
-            IsWsl2: false);
+            IsWsl2: false) { IsLinux = true };
 
         Assert.Contains(SetupCommand.DetermineRecommendations(hw, all: false), r => r.ShortName == "openvino");
         Assert.Empty(SetupCommand.DescribeSkippedRecommendations(hw, all: false));
@@ -477,7 +477,7 @@ public class SetupCommandTests
         DeviceIdentity Gpu(string id, string name) => new() { Id = id, Name = name, Vendor = "NVIDIA" };
         var devices = new[] { Gpu("gpu0", "GeForce GTX 1080 Ti"), Gpu("gpu1", "NVIDIA GeForce RTX 5070") };
         SetupCommand.HostHardwareInfo Host(bool wsl2) => new(
-            new SetupCommand.CpuInfo("x64", "AMD", "Ryzen", 8, true), devices, HasAmdRocm: false, IsWsl2: wsl2);
+            new SetupCommand.CpuInfo("x64", "AMD", "Ryzen", 8, true), devices, HasAmdRocm: false, IsWsl2: wsl2) { IsLinux = true };
 
         // WSL2: the patched plugin is offered because one card is supported.
         Assert.True(SetupCommand.IsTrtRtxWsl2Eligible(Host(wsl2: true)));
@@ -541,7 +541,7 @@ public class SetupCommandTests
         Cpu: new SetupCommand.CpuInfo("x64", "AMD", "Ryzen", 8, true),
         Devices: [new DeviceIdentity { Id = "gpu0", Name = gpu, Vendor = "NVIDIA", MemoryBytes = 12L * 1024 * 1024 * 1024 }],
         HasAmdRocm: false,
-        IsWsl2: wsl2);
+        IsWsl2: wsl2) { IsLinux = true };
 
     [Fact]
     public void TrtRtxWsl2_Detected_IsOfferedButNotInstalledWithoutOptIn()
@@ -676,7 +676,7 @@ public class SetupCommandTests
             Cpu: new SetupCommand.CpuInfo("arm64", "ARM", "Cortex-A78", 8, true),
             Devices: [],
             HasAmdRocm: false,
-            IsWsl2: false);
+            IsWsl2: false) { IsLinux = true };
 
         var recs = SetupCommand.DetermineRecommendations(hw, all: false);
 
@@ -718,7 +718,7 @@ public class SetupCommandTests
     public void DetermineRecommendations_AllOnArm64_IncludesQnn_AndNotTheX64OnlyPlugins()
     {
         var arm = new SetupCommand.HostHardwareInfo(
-            Cpu: new SetupCommand.CpuInfo("arm64", "ARM", "Neoverse", 16, true), Devices: [], HasAmdRocm: false, IsWsl2: false);
+            Cpu: new SetupCommand.CpuInfo("arm64", "ARM", "Neoverse", 16, true), Devices: [], HasAmdRocm: false, IsWsl2: false) { IsLinux = true };
 
         var recs = SetupCommand.DetermineRecommendations(arm, all: true);
 

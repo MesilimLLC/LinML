@@ -13,14 +13,33 @@ All notable changes to LinML are documented here. This project follows [Semantic
 - ONNX Runtime 1.32 across all pins, execution-verified bitwise-correct on cpu/cuda/trt-rtx.
 - Probe cache honors XDG_CACHE_HOME and tolerates read-only homes and working directories.
 
-## [Unreleased]
+## [0.7.2] - 2026-12-01
+
+### Fixed
+- Align the Python package version with the release tag so PyPI accepts the 0.7.2 distributions.
+- Upgrade the release workflow's setup-python action to v7 to use its supported Node.js runtime.
+
+## [0.7.1] - 2026-12-01
+
+### Fixed
+- Windows Release tests now exercise Linux setup recommendations with an explicit host-platform fixture and report unsupported plugin platforms accurately.
+- Probe and serve subprocess tests launch the CLI apphost or DLL correctly on Windows. Probe falls back to the framework-dependent DLL when no apphost is present.
+- Windows shell integration tests use Git Bash when available, TensorRT-RTX fake registration tests avoid Linux-only ABI checks, and provider listing tests account for unsupported platforms.
+
+## [0.7.0] - 2026-12-01
 
 ### Added
-- **`linml cache` command.** `linml cache list` shows every artifact in the `ep-context` cache (compiled models, probe-warmed artifacts, ORT `ep.context` blobs) with provider, ORT version, digest, size, age and totals; `linml cache prune --older-than/--provider` and `linml cache clear [--provider]` delete them with `--dry-run` preview, confirmation prompt (or `--yes`), and safe empty-directory cleanup. Compiled artifacts now ship with a JSON sidecar recording model path, digest, provider, ORT version and raw provider options, so `list` can attribute each artifact to the model and options that produced it; Artifacts compiled with an explicit `--output` and artifacts whose sidecar write failed simply have no sidecar and list with path-derived metadata only; deletion is always safe because sessions fall back to the original model. Plugin-build-keyed directories (`-build{digest}`) are parsed and shown.
-- **In-process native bindings (C ABI + Python, Go, Rust).** New `LinML.Native` project builds `liblinml.so` — a NativeAOT-compiled C ABI (`bindings/native/linml.h`) over the same session pipeline as `linml run` (provider selection, plugin EP registration, artifact-aware sessions). Exports: `linml_version`, `linml_last_error`, `linml_session_create/run/provider/free`, `linml_string_free`; inputs and outputs use the same JSON schema as `linml run --json`, so Python, Go, Rust or any FFI can drive it. The Python package gains an in-process backend: `linml.InferenceSession(..., backend="auto" | "native" | "daemon")` (default `auto`: native when `liblinml.so` loads, daemon otherwise); the `manylinux_2_34_x86_64` wheel bundles `liblinml.so` and the ONNX Runtime native library, with `libonnxruntime.so` resolved relative to the library (`RPATH=$ORIGIN`). `linml.native_available()` reports backend availability. Go (`bindings/go`, cgo, `github.com/mesalimllc/LinML/bindings/go`) and Rust (`bindings/rust`, crate `linml`) bindings expose the same session API and wire format. Setting `request_timeout` keeps a session on the daemon (and is rejected with `backend="native"`), since an in-process call cannot be interrupted. The shared select-and-execute pipeline moved from `LinML.Cli` into the new `LinML.Session` library so the CLI and the native library run identical logic.
+- **AOT compilation and preparation.** `linml prepare` optimizes and dynamically quantizes ONNX models. `linml compile` builds execution-provider-specific artifacts, supports partial compilation for heterogeneous graphs, and checks artifact compatibility before reuse. Probe results can verify compile support per provider.
+- **`linml cache` command.** List, prune, and clear compiled models, probe-warmed artifacts, and ORT `ep.context` blobs, with provider and model metadata, dry-run previews, and confirmation for deletion.
+- **Native bindings.** A NativeAOT C ABI library exposes the same session pipeline as the CLI. Python gains an in-process backend and a manylinux x86_64 wheel with the native library; new Go and Rust bindings provide the same session API.
+- Zero-configuration device selection registers installed provider plugins automatically.
 
 ### Changed
-- **ONNX Runtime 1.32.** All pins move from 1.31.0 to 1.32.0 with no managed-API breaks. Migration execution-verified on x64: cpu, cuda, and trt-rtx probes all produce bitwise-correct fixture output under the new runtime, confirming plugin-EP forward ABI compatibility for the vendored TensorRT-RTX 0.5.0 build. This unlocks the explicit compile-for-EP surface (`OrtCompileModel`, `ModelCompilationOptions`) for the compile-cache pillar and re-opens the `onnxruntime-ep-openvino` 1.7.0 evaluation, which needed the EpContextConfig family absent from 1.31.
+- CLI and in-process sessions now share execution-provider library resolution and session setup.
+
+### Fixed
+- Resolve inherited provider library mappings before plugin registration, so explicit mappings are honored consistently.
+- Refactor provider and artifact handling for clearer control flow.
 
 
 ## [0.6.1] - 2026-11-29

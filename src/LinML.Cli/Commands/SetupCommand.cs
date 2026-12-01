@@ -575,7 +575,7 @@ public static class SetupCommand
             return list;
         }
 
-        bool isLinuxX64 = OperatingSystem.IsLinux() && string.Equals(hardware.Cpu.Architecture, "x64", StringComparison.OrdinalIgnoreCase);
+        bool isLinuxX64 = hardware.IsLinux && string.Equals(hardware.Cpu.Architecture, "x64", StringComparison.OrdinalIgnoreCase);
 
         // The OpenVINO plugin EP targets Intel CPUs, GPUs and NPUs; on other x86_64
         // vendors it registers but exposes no EP devices (observed on AMD Ryzen).
@@ -628,7 +628,7 @@ public static class SetupCommand
 
         // Qualcomm Hexagon NPU detected: QNN is the aarch64 plugin EP, and the fastrpc
         // driver layer being visible means the HTP backend can engage the DSP.
-        if (OperatingSystem.IsLinux()
+        if (hardware.IsLinux
             && string.Equals(hardware.Cpu.Architecture, "arm64", StringComparison.OrdinalIgnoreCase)
             && hardware.HasHexagonNpu)
         {
@@ -665,7 +665,7 @@ public static class SetupCommand
     internal static bool IsTrtRtxWsl2Eligible(HostHardwareInfo hardware)
     {
         if (!hardware.IsWsl2
-            || !OperatingSystem.IsLinux()
+            || !hardware.IsLinux
             || !string.Equals(hardware.Cpu.Architecture, "x64", StringComparison.OrdinalIgnoreCase))
         {
             return false;
@@ -728,7 +728,7 @@ public static class SetupCommand
     {
         // Even under --all: these are multi-gigabyte NVIDIA-only wheels that need pip,
         // so they are never pulled onto a host without an NVIDIA GPU.
-        bool isLinuxX64 = OperatingSystem.IsLinux()
+        bool isLinuxX64 = hardware.IsLinux
             && string.Equals(hardware.Cpu.Architecture, "x64", StringComparison.OrdinalIgnoreCase);
         var nvidiaGpu = hardware.Devices.FirstOrDefault(d => string.Equals(d.Vendor, "NVIDIA", StringComparison.OrdinalIgnoreCase));
         if (!isLinuxX64 || nvidiaGpu is null)
@@ -758,7 +758,7 @@ public static class SetupCommand
             }
         }
 
-        bool isLinuxX64 = OperatingSystem.IsLinux()
+        bool isLinuxX64 = hardware.IsLinux
             && string.Equals(hardware.Cpu.Architecture, "x64", StringComparison.OrdinalIgnoreCase);
         if (!all && isLinuxX64 && !HasIntelHardware(hardware))
         {
@@ -955,7 +955,10 @@ public static class SetupCommand
         IReadOnlyList<DeviceIdentity> Devices,
         bool HasAmdRocm,
         bool IsWsl2,
-        bool HasHexagonNpu = false);
+        bool HasHexagonNpu = false)
+    {
+        internal bool IsLinux { get; init; } = OperatingSystem.IsLinux();
+    }
 
     public sealed record CpuInfo(
         string Architecture,
