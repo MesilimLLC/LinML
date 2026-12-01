@@ -201,38 +201,72 @@ public static class NativeExports
         out IReadOnlyDictionary<string, string>? epLibraries,
         out string? error)
     {
-        epLibraries = null;
-        error = null;
-        IReadOnlyDictionary<string, string> explicitLibraries;
-        try
+        // Parsing registers nothing: an inherited mapping registered ahead of resolution
+        // would block a different path that resolution picks (e.g. TRT_RTX_CUSTOM_EP).
+        if (!TryParseInheritedEpLibraries(out IReadOnlyDictionary<string, string> inherited, out error))
         {
-            explicitLibraries = ProviderArgs.RegisterEpLibraries(
-                ProviderArgs.ParseEpLibraries(Array.Empty<string>()),
-                Array.Empty<string>(), warnings: null);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            // Bad configuration must not escape the unmanaged entry point.
-            error = $"invalid EP library configuration: {ex.Message}";
+            epLibraries = null;
             return false;
         }
 
         try
         {
+            // Same resolution as `linml run`: all vendored plugins for auto selection.
+            var resolved = preferred is null
+                ? ProviderArgs.ResolveAllVendoredEpLibraries(Array.Empty<string>())
+                : ProviderArgs.ResolveEpLibraries(Array.Empty<string>(), preferred);
             epLibraries = ProviderArgs.RegisterEpLibraries(
-                ProviderArgs.ResolveEpLibraries(Array.Empty<string>(), preferred),
-                Array.Empty<string>(), requiredProvider: preferred);
+                resolved, Array.Empty<string>(), requiredProvider: preferred);
             return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             if (requireProvider)
             {
+                epLibraries = null;
                 error = $"Required provider '{providerName ?? "unknown"}' unavailable: {ex.Message}";
                 return false;
             }
-            epLibraries = explicitLibraries;
+        }
+
+        return TryRegisterInheritedEpLibraries(inherited, out epLibraries, out error);
+    }
+
+    private static bool TryParseInheritedEpLibraries(
+        out IReadOnlyDictionary<string, string> inherited,
+        out string? error)
+    {
+        error = null;
+        try
+        {
+            inherited = ProviderArgs.ParseEpLibraries(Array.Empty<string>());
             return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Bad configuration must not escape the unmanaged entry point.
+            inherited = new Dictionary<string, string>();
+            error = $"invalid EP library configuration: {ex.Message}";
+            return false;
+        }
+    }
+
+    private static bool TryRegisterInheritedEpLibraries(
+        IReadOnlyDictionary<string, string> inherited,
+        out IReadOnlyDictionary<string, string>? epLibraries,
+        out string? error)
+    {
+        error = null;
+        try
+        {
+            epLibraries = ProviderArgs.RegisterEpLibraries(inherited, Array.Empty<string>());
+            return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            epLibraries = null;
+            error = $"failed to register EP libraries: {ex.Message}";
+            return false;
         }
     }
 
