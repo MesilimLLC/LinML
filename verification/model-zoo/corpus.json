@@ -7,10 +7,10 @@
     "Approved decision rules, not measured results. Any run made before freeze.json matches this file is rehearsal data.",
     "Weights are never committed. 'zoo.py admit' fetches each model at its pinned revision into a store outside the repo and verifies SHA-256 and size.",
     "Opsets are not claimed here. Admission records the opset 'linml inspect' reports, so the manifest only states what was observed.",
-    "sha256 and sizeBytes come from each host's LFS metadata (onnx/models LFS pointer, Hugging Face X-Linked-ETag/X-Linked-Size) at the pinned revision."
+    "sha256 and sizeBytes come from each host's LFS metadata (onnx/models LFS pointer, Hugging Face X-Linked-ETag/X-Linked-Size) at the pinned revision.",
+    "Opset-17+ coverage: convnext-tiny-opset18 was admitted on 2026-12-01 (rehearsal admission observed opset 18, 346 nodes, and a successful CPU run)."
   ],
   "knownGaps": [
-    "Current-generation opset (17 or later): uncovered. Rehearsal admission on 2026-12-01 observed opset 7 for mobilenetv2-7 and opset 11 for all-minilm-l6-v2-quantized; the remaining onnx/models entries are opset 11-12 by filename. This axis stays open until a model passes the admission test for it.",
     "Control flow (Loop/If/Scan): no admitted model is known to exercise it.",
     "Generative decoder with KV cache: out of scope for the initial corpus (multi-step inputs are not expressible in a single 'linml run')."
   ],
@@ -34,7 +34,11 @@
       "license": "Apache-2.0",
       "licenseBasis": "validated/vision/classification/mobilenet/README.md at the pinned revision, License section: Apache 2.0.",
       "exporter": "onnx/models validated zoo (original converter per the model README)",
-      "axes": ["cnn-vision", "opset-floor", "small-graph"],
+      "axes": [
+        "cnn-vision",
+        "opset-floor",
+        "small-graph"
+      ],
       "coverage": "Opset-7 floor (the oldest opset ONNX Runtime accepts) on a depthwise-separable CNN.",
       "inputs": {},
       "timeoutSeconds": 180
@@ -53,7 +57,10 @@
       "license": "Apache-2.0",
       "licenseBasis": "validated/vision/classification/resnet/README.md at the pinned revision, License section: Apache 2.0.",
       "exporter": "onnx/models validated zoo (original converter per the model README)",
-      "axes": ["cnn-vision", "float-reference"],
+      "axes": [
+        "cnn-vision",
+        "float-reference"
+      ],
       "coverage": "Float reference for the QDQ pair below: same architecture, so quantization is the only variable between the two.",
       "inputs": {},
       "timeoutSeconds": 300
@@ -72,7 +79,9 @@
       "license": "Apache-2.0",
       "licenseBasis": "validated/vision/classification/resnet/README.md at the pinned revision, License section: Apache 2.0 (covers the QDQ export).",
       "exporter": "onnx/models validated zoo (static QDQ int8 quantization of resnet50-v1-12)",
-      "axes": ["quantized-qdq"],
+      "axes": [
+        "quantized-qdq"
+      ],
       "coverage": "Static QDQ int8 (QuantizeLinear/DequantizeLinear pairs), the representation TensorRT-class EPs fuse into int8 kernels.",
       "inputs": {},
       "timeoutSeconds": 300
@@ -91,14 +100,31 @@
       "license": "Apache-2.0",
       "licenseBasis": "Hugging Face model card at the pinned revision (license: apache-2.0).",
       "exporter": "Transformers.js (Optimum) export of sentence-transformers/all-MiniLM-L6-v2",
-      "axes": ["transformer-attention", "dynamic-shapes", "int64-inputs"],
+      "axes": [
+        "transformer-attention",
+        "dynamic-shapes",
+        "int64-inputs"
+      ],
       "coverage": "Small transformer encoder with dynamic batch and sequence dims and int64 token inputs.",
       "inputs": {
-        "dims": { "batch_size": 1, "sequence_length": 128 },
+        "dims": {
+          "batch_size": 1,
+          "sequence_length": 128
+        },
         "values": {
-          "input_ids": { "kind": "int-range", "low": 0, "high": 30522 },
-          "attention_mask": { "kind": "constant", "value": 1 },
-          "token_type_ids": { "kind": "constant", "value": 0 }
+          "input_ids": {
+            "kind": "int-range",
+            "low": 0,
+            "high": 30522
+          },
+          "attention_mask": {
+            "kind": "constant",
+            "value": 1
+          },
+          "token_type_ids": {
+            "kind": "constant",
+            "value": 0
+          }
         }
       },
       "timeoutSeconds": 300
@@ -117,16 +143,54 @@
       "license": "Apache-2.0",
       "licenseBasis": "Hugging Face model card at the pinned revision (license: apache-2.0).",
       "exporter": "Transformers.js dynamic int8 quantization of the export above",
-      "axes": ["quantized-qoperator"],
+      "axes": [
+        "quantized-qoperator"
+      ],
       "coverage": "Dynamic QOperator int8 (DynamicQuantizeLinear/MatMulInteger), the other quantized representation; pairs with the float export.",
       "inputs": {
-        "dims": { "batch_size": 1, "sequence_length": 128 },
+        "dims": {
+          "batch_size": 1,
+          "sequence_length": 128
+        },
         "values": {
-          "input_ids": { "kind": "int-range", "low": 0, "high": 30522 },
-          "attention_mask": { "kind": "constant", "value": 1 },
-          "token_type_ids": { "kind": "constant", "value": 0 }
+          "input_ids": {
+            "kind": "int-range",
+            "low": 0,
+            "high": 30522
+          },
+          "attention_mask": {
+            "kind": "constant",
+            "value": 1
+          },
+          "token_type_ids": {
+            "kind": "constant",
+            "value": 0
+          }
         }
       },
+      "timeoutSeconds": 300
+    },
+    {
+      "id": "convnext-tiny-opset18",
+      "source": {
+        "kind": "huggingface",
+        "repository": "onnxmodelzoo/convnext_tiny_in22ft1k_Opset18",
+        "revision": "86dd4178dd507adf57cac5a2b312fe153aa1cbd8",
+        "path": "convnext_tiny_in22ft1k_Opset18.onnx",
+        "url": "https://huggingface.co/onnxmodelzoo/convnext_tiny_in22ft1k_Opset18/resolve/86dd4178dd507adf57cac5a2b312fe153aa1cbd8/convnext_tiny_in22ft1k_Opset18.onnx"
+      },
+      "sha256": "2514624e4450d1f01df74dbc2c8eb2c5a908e3ed6a1259be8d4ab9c65f9bec9f",
+      "sizeBytes": 114434309,
+      "license": "Apache-2.0",
+      "licenseBasis": "Hugging Face model card at the pinned revision (license: apache-2.0).",
+      "exporter": "onnxmodelzoo opset-18 export of timm convnext_tiny_in22ft1k",
+      "axes": [
+        "cnn-vision",
+        "opset-current",
+        "layernorm"
+      ],
+      "coverage": "Current-generation opset (18) and LayerNormalization, a standard op only since opset 17, on a modern CNN.",
+      "inputs": {},
       "timeoutSeconds": 300
     },
     {
@@ -143,7 +207,10 @@
       "license": "MIT",
       "licenseBasis": "validated/vision/object_detection_segmentation/yolov4/README.md at the pinned revision, License section: MIT License.",
       "exporter": "onnx/models validated zoo (tf2onnx conversion per the model README)",
-      "axes": ["detection", "large-graph"],
+      "axes": [
+        "detection",
+        "large-graph"
+      ],
       "coverage": "Detection topology (Resize/Concat-heavy multi-scale heads, NHWC input) and a ~250 MB graph from a non-PyTorch exporter.",
       "inputs": {},
       "timeoutSeconds": 600
@@ -162,14 +229,30 @@
       "license": "Apache-2.0",
       "licenseBasis": "validated/text/machine_comprehension/bert-squad/README.md at the pinned revision, License section: Apache 2.0.",
       "exporter": "onnx/models validated zoo (tf2onnx conversion per the model README)",
-      "axes": ["large-graph", "transformer-attention"],
+      "axes": [
+        "large-graph",
+        "transformer-attention"
+      ],
       "coverage": "Hundreds-of-MB class (~436 MB) BERT-Large graph with colon-suffixed TensorFlow tensor names.",
       "inputs": {
         "values": {
-          "input_ids:0": { "kind": "int-range", "low": 0, "high": 30522 },
-          "input_mask:0": { "kind": "constant", "value": 1 },
-          "segment_ids:0": { "kind": "constant", "value": 0 },
-          "unique_ids_raw_output___9:0": { "kind": "constant", "value": 0 }
+          "input_ids:0": {
+            "kind": "int-range",
+            "low": 0,
+            "high": 30522
+          },
+          "input_mask:0": {
+            "kind": "constant",
+            "value": 1
+          },
+          "segment_ids:0": {
+            "kind": "constant",
+            "value": 0
+          },
+          "unique_ids_raw_output___9:0": {
+            "kind": "constant",
+            "value": 0
+          }
         }
       },
       "timeoutSeconds": 900

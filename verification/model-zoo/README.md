@@ -25,10 +25,11 @@ A green fixture suite is a contract claim; a green model zoo is a field claim. T
 | `resnet50-v1-12-qdq` | Static QDQ int8 |
 | `all-minilm-l6-v2` | Small transformer, dynamic batch and sequence, int64 inputs |
 | `all-minilm-l6-v2-quantized` | Dynamic QOperator int8 (`MatMulInteger`) |
+| `convnext-tiny-opset18` | Current-generation opset (18) and `LayerNormalization`, on a modern CNN |
 | `yolov4` | Detection topology, NHWC input, ~250 MB, tf2onnx exporter |
 | `bertsquad-12` | ~436 MB graph, colon-suffixed TensorFlow tensor names |
 
-Known gaps (also recorded in `corpus.json`): no admitted model reaches opset 17 or later (the MiniLM exports report opset 11), no control-flow model, and no KV-cache decoder.
+Known gaps (also recorded in `corpus.json`): no control-flow model and no KV-cache decoder. Opset 17+ is covered by `convnext-tiny-opset18` (admission observed opset 18).
 
 Weights are never committed. `admit` downloads each model into a store outside the repo (`$LINML_ZOO_STORE`, default `~/.cache/linml-zoo/models`) and refuses any file whose size or SHA-256 differs from the manifest.
 
