@@ -160,6 +160,10 @@ def test_provider_that_claimed_no_nodes_is_unsupported_not_a_host_skip():
 
 def test_run_maps_exit_codes_to_statuses():
     assert zoo.interpret_run(_res(3, stderr="Error: not available"))[0] == "skip"
+    assert zoo.interpret_run(_res(3, stderr="Error: Provider selection failed: QNN is for arm64"))[0] == "skip"
+    assert zoo.interpret_run(_res(3, stderr="Error: ... registered with ORT but exposes no EP devices"))[0] == "skip"
+    # exit 3 alone is a model-specific session failure, not a host skip
+    assert zoo.interpret_run(_res(3, stderr="Error: Required provider 'X' unavailable: invalid graph"))[0] == "fail"
     assert zoo.interpret_run(_res(1, stderr="Error: boom"))[0] == "fail"
     assert zoo.interpret_run(_res(-11))[0] == "crash"
     assert zoo.interpret_run(_res(None, timed_out=True))[0] == "timeout"
@@ -350,3 +354,52 @@ def test_cold_leg_uses_an_isolated_cache_root(tmp_path, fake_cli, monkeypatch):
     _, cells = run_matrix(tmp_path, fake_cli, scenario, ["cuda"], monkeypatch)
     assert cells["m/cuda/run-cold"]["cacheState"] == "cold"
     assert (real_cache / "linml" / "cuda.fake").read_text() == "user artifact"
+
+
+# ------------------------------------------------------------------ review round 2
+
+
+def test_matrix_anchors_relative_paths(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    m = zoo.Matrix("./bin/linml", Path("results"), Path("store"), 1, True, False)
+    assert m.out.is_absolute() and m.store.is_absolute()
+    assert Path(m.linml).is_absolute()
+    assert zoo.Matrix("linml", Path("r"), Path("s"), 1, True, False).linml == "linml"  # PATH lookup kept
+
+
+def test_diverging_repetitions_make_the_cell_flaky(tmp_path, monkeypatch):
+    def doc(provider):
+        return json.dumps({"selectedProvider": "CUDAExecutionProvider", "fallbackChain": [],
+                           "nodePlacements": [{"nodeName": "n", "provider": provider}]})
+    outputs = iter([doc("CUDAExecutionProvider"), doc("CPUExecutionProvider")])
+    monkeypatch.setattr(zoo, "run_cli", lambda *a, **k: _res(stdout=next(outputs)))
+    m = zoo.Matrix("linml", tmp_path, tmp_path, repetitions=2, rehearsal=True, keep_profiles=False)
+    status, verdict, runs = m.repeated_run(["run"], {}, 5, tmp_path)
+    assert status == "flaky" and len(runs) == 2
+    assert len(verdict["repetitionVerdicts"]) == 2
+
+
+def test_measured_results_are_gated_only_with_their_frozen_thresholds(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    snapshot = out / "thresholds.json"
+    snapshot.write_text(zoo.THRESHOLDS_PATH.read_text())
+    frozen = zoo.sha256_file(snapshot)
+    zoo.write_json_atomic(out / "env.json", {"rehearsal": False, "freeze": {"hashes": {"thresholds.json": frozen}}})
+    assert zoo.thresholds_for(out)["gates"]
+    snapshot.write_text(snapshot.read_text().replace('"maxUnknownFraction": 0.1', '"maxUnknownFraction": 1.0'))
+    with pytest.raises(ValueError, match="frozen thresholds"):
+        zoo.thresholds_for(out)
+    zoo.write_json_atomic(out / "env.json", {"rehearsal": True})
+    assert zoo.thresholds_for(out)["gates"]  # rehearsal re-gating stays unrestricted
+
+
+@POSIX
+def test_missing_placement_evidence_never_passes(tmp_path, fake_cli, monkeypatch):
+    no_placements = {"status": "pass", "placements": {}}
+    scenario = {"run": {"cuda": {"cold": no_placements}, "auto": {"cold": no_placements}},
+                "compile": {"cuda": "unsupported"}, "auto": {"selected": "cuda"}}
+    out, _ = run_matrix(tmp_path, fake_cli, scenario, ["cuda"], monkeypatch)
+    g = zoo.evaluate(out, THRESHOLDS, {})["gates"]
+    assert [v["id"] for v in g["noSilentDegradation"]["violations"]] == ["gate:noSilentDegradation:m/cuda/run-cold"]
+    assert "no profiled kernel placements" in g["selectionCorrectness"]["violations"][0]["detail"]

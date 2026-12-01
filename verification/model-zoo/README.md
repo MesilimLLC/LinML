@@ -63,7 +63,7 @@ For each model the harness generates deterministic, seeded inputs from `linml in
 
 - **Isolation.** Every invocation is a child process in its own process group, with the model's `timeoutSeconds`. A segfault becomes a `crash` record and a hang becomes a `timeout` record; neither stops the run.
 - **Cache roots.** Each (model, provider) pair gets its own `XDG_CACHE_HOME` under the results directory, so cold is really cold and the operator's `~/.cache/linml` is never cleared. Vendored plugins are still found, because plugin discovery uses `~/.cache/linml` directly.
-- **Planned cells.** `plan.json` is written before anything executes. Every planned cell ends with a record whose status is one of: `pass`, `fail`, `skip` (provider not applicable on this host, mirroring `linml probe`), `unsupported`, `timeout`, `crash`, `flaky`, `not-run` (with a reason) or `harness-error`.
+- **Planned cells.** `plan.json` is written before anything executes. Every planned cell ends with a record whose status is one of: `pass`, `fail`, `skip` (the CLI reported the provider not applicable on this host; exit code 3 alone is not a skip, because LinML also returns it when an installed provider cannot build a session for this model), `unsupported` (including a provider that claimed none of the model's nodes), `timeout`, `crash`, `flaky`, `not-run` (with a reason) or `harness-error`.
 - **Environment.** `env.json` captures the host, GPU and driver, `linml --version`, `providers list`, the repo SHA and dirty flag, and the freeze state.
 
 ## Gates
@@ -75,8 +75,8 @@ For each model the harness generates deterministic, seeded inputs from `linml in
 | Harness survivability | A planned cell has no record, or any record is `harness-error`. |
 | Verdict truthfulness | A strict compile produced an artifact but the warm run did not pass; or a strict compile failed although the cold run placed every kernel on the provider. |
 | Placement honesty | A strict compile reported `compiled`, but the warm run placed any kernel on CPU (non-CPU providers). |
-| Selection correctness | The zero-config run failed while an explicit run passed; zero-config rejected a provider whose explicit run passed; or zero-config selected an accelerator that then ran no profiled kernel. |
-| No silent degradation | A `--require-provider` run exited 0 but selected another provider, recorded a fallback, or (non-CPU) ran no profiled kernel on the provider it reports as selected. |
+| Selection correctness | The zero-config run failed while an explicit run passed; zero-config rejected a provider whose explicit run passed; or zero-config selected an accelerator that then ran no profiled kernel, or recorded no placements at all. |
+| No silent degradation | A `--require-provider` run exited 0 but selected another provider, recorded a fallback, or (non-CPU) ran no profiled kernel on the provider it reports as selected. A non-CPU run with no profiled placements at all is also a violation: missing evidence never passes. |
 | Failure classification | A failing cell or a gate violation has no triage class; an `unknown` class has no justification; or more than 10% of items are `unknown`. |
 
 Compile outcomes are three-way. `success` with `unsupported` is a passthrough artifact with nothing compiled, and never counts as compiled. Placement counts are ORT profile kernel events, not graph nodes. Fusions and TensorRT partitions collapse nodes, so no gate compares them to the graph's node count.
@@ -98,7 +98,9 @@ Classes: `linml-defect`, `ort-ep-limitation`, `model-defect`, `unknown`. A gate 
 ## Known observability limits
 
 - **Warm artifact use.** `linml run` logs "Session created from AOT-compiled artifact" at Information, below the CLI's Warning threshold. So a warm run that used the artifact looks the same as one that silently fell back. Only a *rejected* artifact (a Warning) is visible. Cells record `artifactUse: rejected | not-observable`. This is a candidate first LinML finding: the harness cannot prove cache honesty until `run --json` reports artifact use.
-- **Placement without profiling.** Placement comes from `--profile` node placements. A cell with no profile placements is reported as unobservable rather than passed.
+- **Placement without profiling.** Placement comes from `--profile` node placements. A passing non-CPU run with none is a `noSilentDegradation` (or, for zero-config, `selectionCorrectness`) violation, not a pass; triage can waive it only with evidence.
+- **Repetitions.** With `repetitions` above 1, every repetition must agree on status, selected provider, which EPs ran kernels, and the fallback chain; otherwise the cell is `flaky`. All repetition verdicts are kept in the cell.
+- **Measured re-gating.** A run copies `thresholds.json` into its results directory. Measured results are gated only against that snapshot, and only while it matches the freeze hash in `env.json`; rehearsal results can be re-gated against the current thresholds.
 
 ## Freezing
 

@@ -57,8 +57,16 @@ CPU_EP = EP_NAMES["cpu"]
 # The `linml run --inputs` schema accepts only these element types (docs/input-schema.md).
 SUPPORTED_DTYPES = {"float32", "float16", "int64", "int32"}
 
-# Same not-applicable markers `linml probe` uses to rule a provider out on this host.
-SKIP_MARKERS = ("not available", "not applicable", "not vendored", "failed to register")
+# Host-inapplicability markers: the not-applicable markers `linml probe` uses, plus the
+# selection-time failures that happen before any model-specific session exists ("Provider
+# selection failed", a registered EP that exposes no devices). Exit code 3 alone is not a
+# skip: LinML also returns it when an installed provider fails to build a session for this
+# particular model, which is a real compatibility failure that must be triaged.
+SKIP_MARKERS = ("not available", "not applicable", "not vendored", "failed to register",
+                "provider selection failed", "exposes no ep devices")
+
+# Short bound for `linml cache list`: a metadata scan, never worth a model-sized timeout.
+CACHE_PROBE_TIMEOUT = 60.0
 
 # LinML's message when a provider is present but its capability check claimed none of the
 # model's nodes. That is a property of (provider, model), not of the host, so it must not
@@ -415,7 +423,7 @@ def interpret_run(res: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     if CLAIMED_NO_NODES_MARKER in res["stderr"]:
         verdict["claimedNoNodes"] = True
         return "unsupported", verdict
-    if res["exitCode"] == 3 or has_skip_marker(res["stderr"]) or res.get("launchError"):
+    if has_skip_marker(res["stderr"]) or res.get("launchError"):
         return "skip", verdict
     return "fail", verdict
 
@@ -449,8 +457,9 @@ def interpret_compile(res: dict[str, Any]) -> tuple[str, dict[str, Any]]:
                     "durationMs": row.get("durationMs")}
 
 
-def cache_entries(linml: str, env: dict[str, str], timeout: float) -> list[dict[str, Any]] | None:
-    res = run_cli(linml, ["cache", "list", "--json"], env=env, timeout=timeout)
+def cache_entries(linml: str, env: dict[str, str]) -> list[dict[str, Any]] | None:
+    """Cached artifacts, or None when the probe itself failed (never conflated with empty)."""
+    res = run_cli(linml, ["cache", "list", "--json"], env=env, timeout=CACHE_PROBE_TIMEOUT)
     if res["exitCode"] != 0:
         return None
     try:
@@ -508,9 +517,23 @@ def plan_cells(models: list[dict[str, Any]], providers: list[str]) -> list[str]:
     return cells
 
 
+def _gate_signature(verdict: dict[str, Any]) -> tuple:
+    return (
+        verdict.get("selectedProvider"),
+        tuple(sorted(p for p, n in (verdict.get("placements") or {}).items() if n)),
+        tuple(f.get("provider") for f in verdict.get("fallbackChain") or []),
+    )
+
+
+def resolve_executable(linml: str) -> str:
+    """Anchor a path-qualified executable; leave a bare name for PATH lookup."""
+    return str(Path(linml).resolve()) if os.sep in linml or (os.altsep and os.altsep in linml) else linml
+
+
 class Matrix:
     def __init__(self, linml: str, out: Path, store: Path, repetitions: int, rehearsal: bool, keep_profiles: bool):
-        self.linml, self.out, self.store = linml, out, store
+        # Children run from per-leg work directories, so every path they receive must be absolute.
+        self.linml, self.out, self.store = resolve_executable(linml), out.resolve(), store.resolve()
         self.repetitions, self.rehearsal, self.keep_profiles = repetitions, rehearsal, keep_profiles
 
     def record(self, model: str, provider: str, leg: str, status: str, *, cache_state: str = "n/a",
@@ -564,10 +587,15 @@ class Matrix:
             statuses.append(status)
             verdicts.append(verdict)
         self.tidy(workdir)
-        status = statuses[0] if len(set(statuses)) == 1 else "flaky"
+        # The gates read one verdict per cell, so every repetition must agree on the facts they
+        # check (status, selected provider, which EPs ran kernels, fallback chain). A repetition
+        # that diverges makes the cell flaky, a failing status that needs triage.
+        consistent = len(set(statuses)) == 1 and len({_gate_signature(v) for v in verdicts}) == 1
+        status = statuses[0] if consistent else "flaky"
         verdict = dict(verdicts[0])
-        if status == "flaky":
+        if len(verdicts) > 1:
             verdict["repetitionStatuses"] = statuses
+            verdict["repetitionVerdicts"] = verdicts
         return status, verdict, runs
 
     def run_model(self, model: dict[str, Any], providers: list[str], defaults: dict[str, Any]) -> None:
@@ -626,8 +654,8 @@ class Matrix:
 
         def cold():
             # Cold through the shipped cache command, not by deleting directories.
-            clear = run_cli(self.linml, ["cache", "clear", "--yes", "--json"], env=env, timeout=timeout)
-            entries = cache_entries(self.linml, env, timeout)
+            clear = run_cli(self.linml, ["cache", "clear", "--yes", "--json"], env=env, timeout=CACHE_PROBE_TIMEOUT)
+            entries = cache_entries(self.linml, env)
             # Both cases leave the cold state unverified, so neither may produce a "cold" verdict,
             # but they are different problems and are reported as such.
             if entries is None:
@@ -655,7 +683,8 @@ class Matrix:
                 args.insert(-1, "--allow-partial")
             res = run_cli(self.linml, args, env=env, timeout=timeout, cwd=self.workdir(mid, p, leg))
             status, verdict = interpret_compile(res)
-            verdict["cacheEntriesAfter"] = len(cache_entries(self.linml, env, timeout) or [])
+            entries = cache_entries(self.linml, env)
+            verdict["cacheEntriesAfter"] = None if entries is None else len(entries)
             state[leg] = verdict.get("outcome")
             return self.record(mid, p, leg, status, verdict=verdict, runs=[res])
 
@@ -671,9 +700,9 @@ class Matrix:
             return
 
         def warm():
-            entries = cache_entries(self.linml, env, timeout) or []
+            entries = cache_entries(self.linml, env)
             status, verdict, runs = self.repeated_run(explicit, env, timeout, self.workdir(mid, p, "run-warm"))
-            verdict["cacheEntriesBefore"] = len(entries)
+            verdict["cacheEntriesBefore"] = None if entries is None else len(entries)
             verdict["artifactSource"] = "compile-strict" if state.get("compile-strict") == "compiled" else "compile-partial"
             return self.record(mid, p, "run-warm", status, cache_state="warm", verdict=verdict, runs=runs,
                                extra={"inputsSha256": inputs_sha})
@@ -762,12 +791,10 @@ class GateEvaluator:
                 and placement_observable(cold) and cpu_kernels(cold) == 0):
             self.violate("verdictTruthfulness", m, p,
                          "strict compile failed although the cold run placed every kernel on the provider")
-        if outcome == "compiled" and _status(warm) == "pass":
-            if not placement_observable(warm):
-                self.info.append(f"{m}/{p}: warm run placement not observable (no profile placements)")
-            elif cpu_kernels(warm) > 0:
-                self.violate("placementHonesty", m, p,
-                             f"strict compile reported compiled, warm run placed {cpu_kernels(warm)} kernel(s) on CPU")
+        # An unobservable warm run is caught by check_degradation (no placement evidence), not here.
+        if outcome == "compiled" and _status(warm) == "pass" and cpu_kernels(warm) > 0:
+            self.violate("placementHonesty", m, p,
+                         f"strict compile reported compiled, warm run placed {cpu_kernels(warm)} kernel(s) on CPU")
 
     def check_degradation(self, m: str, p: str) -> None:
         ep = EP_NAMES[p]
@@ -781,6 +808,11 @@ class GateEvaluator:
                 self.violate("noSilentDegradation", m, p,
                              f"{leg} with --require-provider selected {v.get('selectedProvider')} "
                              f"(fallback chain: {len(chain)} step(s))", leg)
+            elif p != "cpu" and not placement_observable(c):
+                # Missing evidence is not a pass: nothing shows the provider executed anything.
+                self.violate("noSilentDegradation", m, p,
+                             f"{leg} recorded no profiled kernel placements, so it cannot show that "
+                             f"{ep} executed anything", leg)
             elif p != "cpu" and nominal_only(c, ep):
                 self.violate("noSilentDegradation", m, p,
                              f"{leg} reports {ep} selected but ran no kernel on it "
@@ -814,7 +846,14 @@ class GateEvaluator:
         """Flags an accelerator zero-config selected that then ran no kernel; returns its short name."""
         selected_ep = _verdict(auto).get("selectedProvider")
         sel = EP_SHORT.get(selected_ep)
-        if sel in (None, "cpu") or not nominal_only(auto, selected_ep):
+        if sel in (None, "cpu"):
+            return sel
+        if not placement_observable(auto):
+            self.violate("selectionCorrectness", m, "auto",
+                         f"zero-config selected {sel} but recorded no profiled kernel placements, "
+                         "so it cannot show that the provider executed anything")
+            return sel
+        if not nominal_only(auto, selected_ep):
             return sel
         really_ran = [p for p in ready if p not in ("cpu", sel)
                       and not nominal_only(self.get(m, p, "run-cold"), EP_NAMES[p])]
@@ -945,7 +984,7 @@ def admit_one(model: dict[str, Any], store: Path, linml: str | None, defaults: d
 
 def cmd_admit(args: argparse.Namespace) -> int:
     corpus = load_corpus()
-    store = Path(args.store) if args.store else default_store()
+    store = (Path(args.store) if args.store else default_store()).resolve()
     defaults = corpus.get("defaults", {})
     report: dict[str, Any] = {"admittedUtc": utc_now(), "store": str(store), "models": {}}
     failures = 0
@@ -965,12 +1004,14 @@ def cmd_run(args: argparse.Namespace) -> int:
     if args.measured and not freeze["frozen"]:
         print(f"refusing --measured: not frozen ({freeze['reason']})", file=sys.stderr)
         return 2
-    out = Path(args.out)
+    out = Path(args.out).resolve()
     if (out / "plan.json").exists():
         print(f"{out} already holds a run; use a fresh directory", file=sys.stderr)
         return 2
     out.mkdir(parents=True, exist_ok=True)
-    store = Path(args.store) if args.store else default_store()
+    # The thresholds this run is judged by travel with its results (see cmd_gate).
+    shutil.copyfile(THRESHOLDS_PATH, out / "thresholds.json")
+    store = (Path(args.store) if args.store else default_store()).resolve()
     models = select_models(corpus, args.only)
     providers = args.providers.split(",") if args.providers else thresholds["providers"]
     unknown = sorted(set(providers) - set(EP_NAMES))
@@ -982,7 +1023,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     # Plan first: survivability is measured against this list even if the harness dies.
     write_json_atomic(out / "plan.json", {"cells": plan_cells(models, providers), "providers": providers,
                                           "models": [m["id"] for m in models], "rehearsal": rehearsal})
-    capture_env(args.linml, out, freeze, args.measured)
+    capture_env(resolve_executable(args.linml), out, freeze, args.measured)
     if rehearsal:
         print(f"REHEARSAL run (not evidence): {freeze['reason'] or 'measured flag not given'}")
 
@@ -996,11 +1037,29 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def thresholds_for(out: Path) -> dict[str, Any]:
+    """
+    Measured results are judged only by the thresholds frozen with them: the snapshot taken at
+    run time, which must still match the freeze hash recorded in env.json. Rehearsal results
+    may be re-gated against the current thresholds freely.
+    """
+    env_path = out / "env.json"
+    env = load_json(env_path) if env_path.exists() else {}
+    if env.get("rehearsal", True):
+        return load_json(THRESHOLDS_PATH)
+    snapshot = out / "thresholds.json"
+    frozen = (env.get("freeze") or {}).get("hashes", {}).get("thresholds.json")
+    if not snapshot.exists() or not frozen or sha256_file(snapshot) != frozen:
+        raise ValueError("measured results must be gated with their frozen thresholds; "
+                         "the run's thresholds.json snapshot is missing or does not match the freeze hash")
+    return load_json(snapshot)
+
+
 def cmd_gate(args: argparse.Namespace) -> int:
-    out = Path(args.results)
+    out = Path(args.results).resolve()
     triage = load_json(Path(args.triage)) if args.triage else {}
     try:
-        result = evaluate(out, load_json(THRESHOLDS_PATH), triage)
+        result = evaluate(out, thresholds_for(out), triage)
     except ValueError as ex:
         print(f"cannot evaluate {out}: {ex}", file=sys.stderr)
         return 2
