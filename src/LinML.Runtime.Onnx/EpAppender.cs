@@ -77,10 +77,8 @@ internal static class EpAppender
             case "TensorrtExecutionProvider":
             {
                 using var trtOptions = new OrtTensorRTProviderOptions();
-                if (options is not null)
-                {
-                    trtOptions.UpdateOptions(new Dictionary<string, string>(options));
-                }
+                // Always set: the bounded partition search is a LinML default, not just a user option.
+                trtOptions.UpdateOptions(TensorRtDefaults.WithDefaults(options));
                 sessionOptions.AppendExecutionProvider_Tensorrt(trtOptions);
                 break;
             }

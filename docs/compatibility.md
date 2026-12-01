@@ -104,6 +104,15 @@ artifact `linml compile` produces) has not been exercised on any platform.
   trt:trt_engine_cache_path=<dir>`, the second run loads the cached
   `*_sm120.engine` in ~5.7s wall. Always enable the engine cache for
   repeated TRT runs; cache files are GPU-arch-specific.
+- **TensorRT partitioning is capped at 100 iterations (LinML default):** ORT's
+  TensorRT EP re-parses a graph around every node the TensorRT parser rejects,
+  up to `trt_max_partition_iterations` times (ORT default 1000). On graphs it
+  keeps rejecting, such as dynamic-int8 transformers with `MatMulInteger`, that
+  search ran past 15 minutes on one CPU core with the GPU idle and memory
+  climbing. LinML sets 100, so such a model fails in seconds with ORT's own
+  reason, or falls back, instead of hanging. Override with
+  `--ep-option trt:trt_max_partition_iterations=<n>`; setting
+  `ORT_TENSORRT_MAX_PARTITION_ITERATIONS` also suppresses LinML's default.
 
 - **WSL2 only:** Tested in WSL2, not bare-metal Linux. Performance may differ.
 - **x64 only:** No ARM64 support in MVP.
