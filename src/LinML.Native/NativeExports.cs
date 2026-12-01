@@ -127,16 +127,8 @@ public static class NativeExports
             return Fail(providerError!);
         }
         bool required = requireProvider != 0;
-        if (!TryResolveEpLibraries(preferred, required, Utf8(provider), out IReadOnlyDictionary<string, string>? epLibraries, out string? libraryError))
-        {
-            return Fail(libraryError!);
-        }
-        if (!TryParseEpOptions(epOptionsJson, out IReadOnlyDictionary<string, string>? epOptions, out string? optionsError))
-        {
-            return Fail(optionsError!);
-        }
 
-        // Preload vendored dependencies (cuDNN, TensorRT, ...) before ORT resolves them.
+        // Preload vendored dependencies (cuDNN, TensorRT, ...) before any plugin is registered.
         // Best-effort: same contract as the CLI's startup preload.
         try
         {
@@ -145,6 +137,15 @@ public static class NativeExports
         catch
         {
             // preload failures are reported by provider discovery/registration, not here
+        }
+
+        if (!TryResolveEpLibraries(preferred, required, Utf8(provider), out IReadOnlyDictionary<string, string>? epLibraries, out string? libraryError))
+        {
+            return Fail(libraryError!);
+        }
+        if (!TryParseEpOptions(epOptionsJson, out IReadOnlyDictionary<string, string>? epOptions, out string? optionsError))
+        {
+            return Fail(optionsError!);
         }
 
         return OpenSession(fullModel!, preferred, required, epOptions!, epLibraries!);
@@ -202,9 +203,20 @@ public static class NativeExports
     {
         epLibraries = null;
         error = null;
-        var explicitLibraries = ProviderArgs.RegisterEpLibraries(
-            ProviderArgs.ParseEpLibraries(Array.Empty<string>()),
-            Array.Empty<string>(), warnings: null);
+        IReadOnlyDictionary<string, string> explicitLibraries;
+        try
+        {
+            explicitLibraries = ProviderArgs.RegisterEpLibraries(
+                ProviderArgs.ParseEpLibraries(Array.Empty<string>()),
+                Array.Empty<string>(), warnings: null);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Bad configuration must not escape the unmanaged entry point.
+            error = $"invalid EP library configuration: {ex.Message}";
+            return false;
+        }
+
         try
         {
             epLibraries = ProviderArgs.RegisterEpLibraries(

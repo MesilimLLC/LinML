@@ -51,20 +51,8 @@ public static class PrepareCommand
         bool quantize;
         try
         {
-            level = optimizeArg?.ToLowerInvariant() switch
-            {
-                null => null,
-                "basic" => GraphOptimizationLevel.ORT_ENABLE_BASIC,
-                "extended" => GraphOptimizationLevel.ORT_ENABLE_EXTENDED,
-                "all" => GraphOptimizationLevel.ORT_ENABLE_ALL,
-                _ => throw new ArgumentException($"unknown --optimize level '{optimizeArg}' (expected basic, extended, or all)"),
-            };
-            quantize = quantizeArg?.ToLowerInvariant() switch
-            {
-                null => false,
-                "dynamic" => true,
-                _ => throw new ArgumentException($"unknown --quantize mode '{quantizeArg}' (expected dynamic)"),
-            };
+            level = ParseOptimizeLevel(optimizeArg);
+            quantize = ParseQuantizeMode(quantizeArg);
         }
         catch (ArgumentException ex)
         {
@@ -84,62 +72,9 @@ public static class PrepareCommand
 
         try
         {
-            var steps = new List<(string Step, long Ms)>();
-            string source = model;
-            // Each step writes a temp sibling that is moved into place only on
-            // success, so a failed prepare never leaves a partial output file.
-            string tempOutput = Path.ChangeExtension(output, $"tmp-{Guid.NewGuid():N}.onnx");
-            try
-            {
-                string outputDirectory = Path.GetDirectoryName(Path.GetFullPath(output))!;
-                Directory.CreateDirectory(outputDirectory);
-
-                if (level is { } optimizationLevel)
-                {
-                    var start = System.Diagnostics.Stopwatch.GetTimestamp();
-                    string optimizeOut = quantize ? Path.ChangeExtension(output, $"opt-{Guid.NewGuid():N}.onnx") : tempOutput;
-                    OnnxModelOptimizer.Optimize(source, optimizeOut, optimizationLevel);
-                    source = optimizeOut;
-                    steps.Add(("optimize:" + optimizationLevel, (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds));
-                }
-                if (quantize)
-                {
-                    var start = System.Diagnostics.Stopwatch.GetTimestamp();
-                    await PythonOnnxTooling.QuantizeDynamicAsync(
-                        ExecutionProviderCatalog.DefaultInstallRoot, source, tempOutput, cancellationToken)
-                        .ConfigureAwait(false);
-                    steps.Add(("quantize:dynamic", (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds));
-                }
-                File.Move(tempOutput, output, overwrite: true);
-            }
-            finally
-            {
-                TryDelete(tempOutput);
-                if (!string.Equals(source, model, StringComparison.Ordinal))
-                {
-                    TryDelete(source);
-                }
-            }
-
-            long bytes = new FileInfo(output).Length;
-            if (json)
-            {
-                Console.WriteLine(JsonSerializer.Serialize(new
-                {
-                    model,
-                    output,
-                    steps = steps.Select(s => new { step = s.Step, durationMs = s.Ms }),
-                    outputBytes = bytes,
-                }));
-            }
-            else
-            {
-                foreach (var (step, ms) in steps)
-                {
-                    Console.WriteLine($"{step,-20} {ms}ms");
-                }
-                Console.WriteLine($"prepared {output} ({bytes} bytes)");
-            }
+            var steps = await RunStepsAsync(model, output, level, quantize, cancellationToken)
+                .ConfigureAwait(false);
+            WriteReport(model, output, steps, json);
             return 0;
         }
         catch (Exception ex)
@@ -147,6 +82,93 @@ public static class PrepareCommand
             Console.Error.WriteLine($"Error: {ex.Message}");
             return 1;
         }
+    }
+
+    private static GraphOptimizationLevel? ParseOptimizeLevel(string? value) =>
+        value?.ToLowerInvariant() switch
+        {
+            null => null,
+            "basic" => GraphOptimizationLevel.ORT_ENABLE_BASIC,
+            "extended" => GraphOptimizationLevel.ORT_ENABLE_EXTENDED,
+            "all" => GraphOptimizationLevel.ORT_ENABLE_ALL,
+            _ => throw new ArgumentException($"unknown --optimize level '{value}' (expected basic, extended, or all)"),
+        };
+
+    private static bool ParseQuantizeMode(string? value) =>
+        value?.ToLowerInvariant() switch
+        {
+            null => false,
+            "dynamic" => true,
+            _ => throw new ArgumentException($"unknown --quantize mode '{value}' (expected dynamic)"),
+        };
+
+    private static async Task<List<(string Step, long Ms)>> RunStepsAsync(
+        string model,
+        string output,
+        GraphOptimizationLevel? level,
+        bool quantize,
+        CancellationToken cancellationToken)
+    {
+        var steps = new List<(string Step, long Ms)>();
+        string source = model;
+        // Each step writes a temp sibling that is moved into place only on
+        // success, so a failed prepare never leaves a partial output file.
+        string tempOutput = Path.ChangeExtension(output, $"tmp-{Guid.NewGuid():N}.onnx");
+        try
+        {
+            string outputDirectory = Path.GetDirectoryName(Path.GetFullPath(output))!;
+            Directory.CreateDirectory(outputDirectory);
+
+            if (level is { } optimizationLevel)
+            {
+                var start = System.Diagnostics.Stopwatch.GetTimestamp();
+                string optimizeOut = quantize ? Path.ChangeExtension(output, $"opt-{Guid.NewGuid():N}.onnx") : tempOutput;
+                OnnxModelOptimizer.Optimize(source, optimizeOut, optimizationLevel);
+                source = optimizeOut;
+                steps.Add(("optimize:" + optimizationLevel, (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds));
+            }
+            if (quantize)
+            {
+                var start = System.Diagnostics.Stopwatch.GetTimestamp();
+                await PythonOnnxTooling.QuantizeDynamicAsync(
+                    ExecutionProviderCatalog.DefaultInstallRoot, source, tempOutput, cancellationToken)
+                    .ConfigureAwait(false);
+                steps.Add(("quantize:dynamic", (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds));
+            }
+            File.Move(tempOutput, output, overwrite: true);
+        }
+        finally
+        {
+            TryDelete(tempOutput);
+            if (!string.Equals(source, model, StringComparison.Ordinal))
+            {
+                TryDelete(source);
+            }
+        }
+
+        return steps;
+    }
+
+    private static void WriteReport(string model, string output, List<(string Step, long Ms)> steps, bool json)
+    {
+        long bytes = new FileInfo(output).Length;
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                model,
+                output,
+                steps = steps.Select(s => new { step = s.Step, durationMs = s.Ms }),
+                outputBytes = bytes,
+            }));
+            return;
+        }
+
+        foreach (var (step, ms) in steps)
+        {
+            Console.WriteLine($"{step,-20} {ms}ms");
+        }
+        Console.WriteLine($"prepared {output} ({bytes} bytes)");
     }
 
     private static void TryDelete(string path)
