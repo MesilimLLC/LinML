@@ -1,0 +1,38 @@
+{
+  "schema": "linml-zoo-thresholds/v1",
+  "status": "proposed-unfrozen",
+  "issue": "https://github.com/MesilimLLC/LinML/issues/73",
+  "notes": [
+    "Decision rules from the RFC's Phase 3, encoded so 'zoo.py gate' can evaluate them mechanically.",
+    "A gate violation can be waived only by a triage entry with reclassify=true and non-empty evidence; that mirrors 'fixed or reclassified with evidence'."
+  ],
+  "providers": ["cpu", "cuda", "trt", "trt-rtx", "openvino", "qnn", "migraphx"],
+  "repetitions": 1,
+  "gates": {
+    "harnessSurvivability": {
+      "description": "Every planned cell has a verdict record, and no record is a harness error.",
+      "minRecordedFraction": 1.0
+    },
+    "verdictTruthfulness": {
+      "description": "A strict compile that produced an artifact must execute warm; a strict compile failure must not coexist with a cold run that placed every kernel on the provider.",
+      "maxUnwaivedViolations": 0
+    },
+    "placementHonesty": {
+      "description": "A strict compile reported as compiled must not run any kernel on CPU in the warm run (non-CPU providers).",
+      "maxUnwaivedViolations": 0
+    },
+    "selectionCorrectness": {
+      "description": "Zero-config run must not fail while an explicit provider run passed, must not reject a provider whose explicit run passed, and must not select an accelerator that then runs no kernel.",
+      "maxUnwaivedViolations": 0
+    },
+    "failureClassification": {
+      "description": "Every failing cell and every gate violation has a triage class; 'unknown' needs a justification.",
+      "allowedClasses": ["linml-defect", "ort-ep-limitation", "model-defect", "unknown"],
+      "maxUnknownFraction": 0.1
+    },
+    "noSilentDegradation": {
+      "description": "A run with --require-provider that exits 0 must have selected the requested provider, recorded no fallback, and (non-CPU providers) run at least one profiled kernel on it.",
+      "maxUnwaivedViolations": 0
+    }
+  }
+}

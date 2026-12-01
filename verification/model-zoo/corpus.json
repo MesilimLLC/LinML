@@ -1,0 +1,177 @@
+{
+  "schema": "linml-zoo-corpus/v1",
+  "status": "proposed-unfrozen",
+  "issue": "https://github.com/MesilimLLC/LinML/issues/73",
+  "notes": [
+    "Proposed decision rules, not measured results. Any run made before freeze.json matches this file is rehearsal data.",
+    "Weights are never committed. 'zoo.py admit' fetches each model at its pinned revision into a store outside the repo and verifies SHA-256 and size.",
+    "Opsets are not claimed here. Admission records the opset 'linml inspect' reports, so the manifest only states what was observed.",
+    "sha256 and sizeBytes come from each host's LFS metadata (onnx/models LFS pointer, Hugging Face X-Linked-ETag/X-Linked-Size) at the pinned revision."
+  ],
+  "knownGaps": [
+    "Current-generation opset (17 or later): uncovered. Rehearsal admission on 2026-12-01 observed opset 7 for mobilenetv2-7 and opset 11 for all-minilm-l6-v2-quantized; the remaining onnx/models entries are opset 11-12 by filename. This axis stays open until a model passes the admission test for it.",
+    "Control flow (Loop/If/Scan): no admitted model is known to exercise it.",
+    "Generative decoder with KV cache: out of scope for the initial corpus (multi-step inputs are not expressible in a single 'linml run')."
+  ],
+  "defaults": {
+    "seed": 73,
+    "timeoutSeconds": 300,
+    "defaultDim": 1
+  },
+  "models": [
+    {
+      "id": "mobilenetv2-7",
+      "source": {
+        "kind": "github-lfs",
+        "repository": "onnx/models",
+        "revision": "c5cae0f1942c8d7727372c7b1f6b485aa39e4421",
+        "path": "validated/vision/classification/mobilenet/model/mobilenetv2-7.onnx",
+        "url": "https://media.githubusercontent.com/media/onnx/models/c5cae0f1942c8d7727372c7b1f6b485aa39e4421/validated/vision/classification/mobilenet/model/mobilenetv2-7.onnx"
+      },
+      "sha256": "c1c513582d56afceff8516c73804e484c81c6a830712ab6d682253f4a3cd042f",
+      "sizeBytes": 14246826,
+      "license": "Apache-2.0",
+      "licenseBasis": "onnx/models repository license; confirm the model README at admission review.",
+      "exporter": "onnx/models validated zoo (original converter per the model README)",
+      "axes": ["cnn-vision", "opset-floor", "small-graph"],
+      "coverage": "Opset-7 floor (the oldest opset ONNX Runtime accepts) on a depthwise-separable CNN.",
+      "inputs": {},
+      "timeoutSeconds": 180
+    },
+    {
+      "id": "resnet50-v1-12",
+      "source": {
+        "kind": "github-lfs",
+        "repository": "onnx/models",
+        "revision": "c5cae0f1942c8d7727372c7b1f6b485aa39e4421",
+        "path": "validated/vision/classification/resnet/model/resnet50-v1-12.onnx",
+        "url": "https://media.githubusercontent.com/media/onnx/models/c5cae0f1942c8d7727372c7b1f6b485aa39e4421/validated/vision/classification/resnet/model/resnet50-v1-12.onnx"
+      },
+      "sha256": "3f03fdef724b22947eed826f1eef1dc5c34151bb4c37d634f1db89dfa2dd1526",
+      "sizeBytes": 102576593,
+      "license": "Apache-2.0",
+      "licenseBasis": "onnx/models repository license; confirm the model README at admission review.",
+      "exporter": "onnx/models validated zoo (original converter per the model README)",
+      "axes": ["cnn-vision", "float-reference"],
+      "coverage": "Float reference for the QDQ pair below: same architecture, so quantization is the only variable between the two.",
+      "inputs": {},
+      "timeoutSeconds": 300
+    },
+    {
+      "id": "resnet50-v1-12-qdq",
+      "source": {
+        "kind": "github-lfs",
+        "repository": "onnx/models",
+        "revision": "c5cae0f1942c8d7727372c7b1f6b485aa39e4421",
+        "path": "validated/vision/classification/resnet/model/resnet50-v1-12-qdq.onnx",
+        "url": "https://media.githubusercontent.com/media/onnx/models/c5cae0f1942c8d7727372c7b1f6b485aa39e4421/validated/vision/classification/resnet/model/resnet50-v1-12-qdq.onnx"
+      },
+      "sha256": "e6429d274805654c79ba68dc886c1efd4eff95393e747c35d3fdab579febd8a0",
+      "sizeBytes": 25753167,
+      "license": "Apache-2.0",
+      "licenseBasis": "onnx/models repository license; confirm the model README at admission review.",
+      "exporter": "onnx/models validated zoo (static QDQ int8 quantization of resnet50-v1-12)",
+      "axes": ["quantized-qdq"],
+      "coverage": "Static QDQ int8 (QuantizeLinear/DequantizeLinear pairs), the representation TensorRT-class EPs fuse into int8 kernels.",
+      "inputs": {},
+      "timeoutSeconds": 300
+    },
+    {
+      "id": "all-minilm-l6-v2",
+      "source": {
+        "kind": "huggingface",
+        "repository": "Xenova/all-MiniLM-L6-v2",
+        "revision": "751bff37182d3f1213fa05d7196b954e230abad9",
+        "path": "onnx/model.onnx",
+        "url": "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/751bff37182d3f1213fa05d7196b954e230abad9/onnx/model.onnx"
+      },
+      "sha256": "759c3cd2b7fe7e93933ad23c4c9181b7396442a2ed746ec7c1d46192c469c46e",
+      "sizeBytes": 90387606,
+      "license": "Apache-2.0",
+      "licenseBasis": "Hugging Face model card at the pinned revision (license: apache-2.0).",
+      "exporter": "Transformers.js (Optimum) export of sentence-transformers/all-MiniLM-L6-v2",
+      "axes": ["transformer-attention", "dynamic-shapes", "int64-inputs"],
+      "coverage": "Small transformer encoder with dynamic batch and sequence dims and int64 token inputs.",
+      "inputs": {
+        "dims": { "batch_size": 1, "sequence_length": 128 },
+        "values": {
+          "input_ids": { "kind": "int-range", "low": 0, "high": 30522 },
+          "attention_mask": { "kind": "constant", "value": 1 },
+          "token_type_ids": { "kind": "constant", "value": 0 }
+        }
+      },
+      "timeoutSeconds": 300
+    },
+    {
+      "id": "all-minilm-l6-v2-quantized",
+      "source": {
+        "kind": "huggingface",
+        "repository": "Xenova/all-MiniLM-L6-v2",
+        "revision": "751bff37182d3f1213fa05d7196b954e230abad9",
+        "path": "onnx/model_quantized.onnx",
+        "url": "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/751bff37182d3f1213fa05d7196b954e230abad9/onnx/model_quantized.onnx"
+      },
+      "sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+      "sizeBytes": 22972370,
+      "license": "Apache-2.0",
+      "licenseBasis": "Hugging Face model card at the pinned revision (license: apache-2.0).",
+      "exporter": "Transformers.js dynamic int8 quantization of the export above",
+      "axes": ["quantized-qoperator"],
+      "coverage": "Dynamic QOperator int8 (DynamicQuantizeLinear/MatMulInteger), the other quantized representation; pairs with the float export.",
+      "inputs": {
+        "dims": { "batch_size": 1, "sequence_length": 128 },
+        "values": {
+          "input_ids": { "kind": "int-range", "low": 0, "high": 30522 },
+          "attention_mask": { "kind": "constant", "value": 1 },
+          "token_type_ids": { "kind": "constant", "value": 0 }
+        }
+      },
+      "timeoutSeconds": 300
+    },
+    {
+      "id": "yolov4",
+      "source": {
+        "kind": "github-lfs",
+        "repository": "onnx/models",
+        "revision": "c5cae0f1942c8d7727372c7b1f6b485aa39e4421",
+        "path": "validated/vision/object_detection_segmentation/yolov4/model/yolov4.onnx",
+        "url": "https://media.githubusercontent.com/media/onnx/models/c5cae0f1942c8d7727372c7b1f6b485aa39e4421/validated/vision/object_detection_segmentation/yolov4/model/yolov4.onnx"
+      },
+      "sha256": "1881fe9c506c970d7866cb4bfc33bda791ce46951a3c39c45ace2ff2b9daf369",
+      "sizeBytes": 257470589,
+      "license": "Apache-2.0",
+      "licenseBasis": "onnx/models repository license; YOLOv4 upstream licensing must be confirmed from the model README at admission review.",
+      "exporter": "onnx/models validated zoo (tf2onnx conversion per the model README)",
+      "axes": ["detection", "large-graph"],
+      "coverage": "Detection topology (Resize/Concat-heavy multi-scale heads, NHWC input) and a ~250 MB graph from a non-PyTorch exporter.",
+      "inputs": {},
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "bertsquad-12",
+      "source": {
+        "kind": "github-lfs",
+        "repository": "onnx/models",
+        "revision": "c5cae0f1942c8d7727372c7b1f6b485aa39e4421",
+        "path": "validated/text/machine_comprehension/bert-squad/model/bertsquad-12.onnx",
+        "url": "https://media.githubusercontent.com/media/onnx/models/c5cae0f1942c8d7727372c7b1f6b485aa39e4421/validated/text/machine_comprehension/bert-squad/model/bertsquad-12.onnx"
+      },
+      "sha256": "5f0d96a9e6b8a4a2e59f9636f8bbad09ee8a0c58c8212027cc17c5fcc9659e55",
+      "sizeBytes": 435852736,
+      "license": "Apache-2.0",
+      "licenseBasis": "onnx/models repository license; confirm the model README at admission review.",
+      "exporter": "onnx/models validated zoo (tf2onnx conversion per the model README)",
+      "axes": ["large-graph", "transformer-attention"],
+      "coverage": "Hundreds-of-MB class (~436 MB) BERT-Large graph with colon-suffixed TensorFlow tensor names.",
+      "inputs": {
+        "values": {
+          "input_ids:0": { "kind": "int-range", "low": 0, "high": 30522 },
+          "input_mask:0": { "kind": "constant", "value": 1 },
+          "segment_ids:0": { "kind": "constant", "value": 0 },
+          "unique_ids_raw_output___9:0": { "kind": "constant", "value": 0 }
+        }
+      },
+      "timeoutSeconds": 900
+    }
+  ]
+}

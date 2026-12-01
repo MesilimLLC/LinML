@@ -1,0 +1,324 @@
+"""Tests for the model-zoo harness. The end-to-end cases drive a fake linml (tests/fake_linml.py)
+so they check harness survivability and gate logic, not real EP behavior."""
+
+import hashlib
+import io
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+
+import zoo  # noqa: E402
+
+POSIX = pytest.mark.skipif(os.name != "posix", reason="fake CLI and signal crashes need POSIX")
+
+
+# ------------------------------------------------------------------ manifest
+
+
+def test_corpus_entries_are_admissible_on_paper():
+    corpus = zoo.load_corpus()
+    assert corpus["status"] == "proposed-unfrozen"
+    assert 6 <= len(corpus["models"]) <= 10
+    for m in corpus["models"]:
+        assert len(m["sha256"]) == 64 and all(c in "0123456789abcdef" for c in m["sha256"]), m["id"]
+        assert m["sizeBytes"] > 0
+        rev = m["source"]["revision"]
+        assert len(rev) == 40 and rev in m["source"]["url"], f"{m['id']}: url must pin the revision"
+        for field in ("license", "coverage", "exporter"):
+            assert m[field].strip(), f"{m['id']}: {field}"
+        assert m["axes"]
+
+
+def test_thresholds_name_every_gate_the_evaluator_reads():
+    t = zoo.load_json(zoo.THRESHOLDS_PATH)
+    assert set(t["gates"]) == {"harnessSurvivability", "verdictTruthfulness", "placementHonesty",
+                               "selectionCorrectness", "failureClassification", "noSilentDegradation"}
+    assert set(t["providers"]) <= set(zoo.EP_NAMES)
+
+
+# ------------------------------------------------------------------ inputs
+
+
+REPORT = {"inputs": [
+    {"name": "ids", "dataType": "int64", "shape": [-1, -1], "symbolicDimensions": ["batch", "seq"]},
+    {"name": "img", "dataType": "float32", "shape": [-1, 3], "symbolicDimensions": ["unk__1", ""]},
+]}
+
+
+def test_resolve_inputs_uses_bindings_then_default_dim():
+    model = {"id": "m", "inputs": {"dims": {"seq": 8}}}
+    resolved = zoo.resolve_inputs(model, REPORT, {"defaultDim": 1})
+    assert resolved[0]["shape"] == [1, 8]
+    assert resolved[0]["resolvedBy"] == ["defaultDim (batch)", "dims[seq]"]
+    assert resolved[1]["shape"] == [1, 3]
+
+
+def test_resolve_inputs_rejects_types_linml_cannot_feed():
+    report = {"inputs": [{"name": "s", "dataType": "string", "shape": [1], "symbolicDimensions": []}]}
+    with pytest.raises(zoo.AdmissionError, match="cannot feed"):
+        zoo.resolve_inputs({"id": "m"}, report, {})
+
+
+def test_resolve_inputs_rejects_unbound_dynamic_dim_without_default():
+    with pytest.raises(zoo.AdmissionError, match="no binding"):
+        zoo.resolve_inputs({"id": "m"}, REPORT, {})
+
+
+def test_resolve_inputs_rejects_value_specs_for_missing_inputs():
+    model = {"id": "m", "inputs": {"values": {"input_ids": {"kind": "constant", "value": 1}}}}
+    with pytest.raises(zoo.AdmissionError, match="does not have"):
+        zoo.resolve_inputs(model, REPORT, {"defaultDim": 1})
+
+
+def test_generated_inputs_are_deterministic_and_respect_rules():
+    model = {"id": "m", "inputs": {"values": {"ids": {"kind": "int-range", "low": 5, "high": 9}}}}
+    resolved = zoo.resolve_inputs(model, REPORT, {"defaultDim": 2})
+    a = zoo.generate_inputs(model, resolved, 73)
+    b = zoo.generate_inputs(model, resolved, 73)
+    c = zoo.generate_inputs(model, resolved, 74)
+    assert a == b and a != c
+    ids, img = a["tensors"]
+    assert len(ids["data"]) == 4 and all(5 <= v < 9 for v in ids["data"])
+    assert len(img["data"]) == 6 and all(0.0 <= v < 1.0 for v in img["data"])
+
+
+# ------------------------------------------------------------------ fetch
+
+
+def _model_for(payload: bytes):
+    return {"id": "m", "sha256": hashlib.sha256(payload).hexdigest(), "sizeBytes": len(payload),
+            "source": {"url": "https://example.invalid/m.onnx", "path": "x/m.onnx"}}
+
+
+def test_fetch_verifies_hash_and_reuses_verified_file(tmp_path):
+    payload = b"onnx-bytes"
+    model = _model_for(payload)
+    calls = []
+
+    def opener(url):
+        calls.append(url)
+        return io.BytesIO(payload)
+
+    first = zoo.fetch(model, tmp_path, opener=opener)
+    second = zoo.fetch(model, tmp_path, opener=opener)
+    assert first["downloaded"] and not second["downloaded"]
+    assert len(calls) == 1
+
+
+def test_fetch_rejects_and_removes_mismatched_download(tmp_path):
+    model = _model_for(b"expected")
+    with pytest.raises(zoo.AdmissionError, match="expected"):
+        zoo.fetch(model, tmp_path, opener=lambda url: io.BytesIO(b"tampered"))
+    assert not list(tmp_path.rglob("*.onnx*"))
+
+
+# ------------------------------------------------------------------ verdict parsing
+
+
+def _res(exit_code=0, stdout="", stderr="", timed_out=False):
+    return {"command": ["linml"], "exitCode": exit_code, "timedOut": timed_out,
+            "crashed": exit_code is not None and exit_code < 0 and not timed_out,
+            "launchError": None, "durationMs": 1, "stdout": stdout, "stderr": stderr}
+
+
+def test_compile_has_three_outcomes():
+    def row(success, unsupported):
+        return _res(stdout=json.dumps([{"success": success, "unsupported": unsupported, "detail": "d"}]))
+    assert zoo.interpret_compile(row(True, False))[1]["outcome"] == "compiled"
+    assert zoo.interpret_compile(row(True, True))[1]["outcome"] == "passthrough"
+    assert zoo.interpret_compile(row(True, True))[0] == "unsupported"
+    assert zoo.interpret_compile(row(False, True))[1]["outcome"] == "unsupported"
+    assert zoo.interpret_compile(row(False, False))[0] == "fail"
+
+
+def test_run_parses_placements_and_flags_rejected_artifact():
+    doc = {"selectedProvider": "CUDAExecutionProvider", "fallbackChain": [],
+           "outputs": [{"name": "y", "data": [1.0, 2.0]}],
+           "nodePlacements": [{"nodeName": "a", "provider": "CUDAExecutionProvider"},
+                              {"nodeName": "b", "provider": "CPUExecutionProvider"}]}
+    status, v = zoo.interpret_run(_res(stdout=json.dumps(doc), stderr="warn: Compiled artifact /x rejected (bad)"))
+    assert status == "pass"
+    assert v["placements"] == {"CUDAExecutionProvider": 1, "CPUExecutionProvider": 1}
+    assert v["artifactUse"] == "rejected"
+
+
+def test_run_maps_exit_codes_to_statuses():
+    assert zoo.interpret_run(_res(3, stderr="Error: not available"))[0] == "skip"
+    assert zoo.interpret_run(_res(1, stderr="Error: boom"))[0] == "fail"
+    assert zoo.interpret_run(_res(-11))[0] == "crash"
+    assert zoo.interpret_run(_res(None, timed_out=True))[0] == "timeout"
+
+
+# ------------------------------------------------------------------ freeze
+
+
+def test_unfrozen_program_refuses_measured_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr(zoo, "FREEZE_PATH", tmp_path / "freeze.json")
+    assert zoo.freeze_state()["frozen"] is False
+    rc = zoo.main(["run", "--linml", "linml", "--out", str(tmp_path / "out"), "--measured"])
+    assert rc == 2 and not (tmp_path / "out").exists()
+
+
+def test_freeze_detects_later_edits(tmp_path, monkeypatch):
+    monkeypatch.setattr(zoo, "FREEZE_PATH", tmp_path / "freeze.json")
+    zoo.main(["freeze", "--by", "test"])
+    assert zoo.freeze_state()["frozen"] is True
+    pinned = json.loads((tmp_path / "freeze.json").read_text())
+    pinned["hashes"]["corpus.json"] = "0" * 64
+    (tmp_path / "freeze.json").write_text(json.dumps(pinned))
+    state = zoo.freeze_state()
+    assert state["frozen"] is False and "corpus.json" in state["reason"]
+
+
+# ------------------------------------------------------------------ end to end (fake CLI)
+
+
+THRESHOLDS = zoo.load_json(zoo.THRESHOLDS_PATH)
+
+
+@pytest.fixture
+def fake_cli(tmp_path):
+    launcher = tmp_path / "linml"
+    launcher.write_text(f"#!/bin/sh\nexec {sys.executable} {HERE / 'fake_linml.py'} \"$@\"\n")
+    launcher.chmod(launcher.stat().st_mode | stat.S_IEXEC)
+    return launcher
+
+
+def run_matrix(tmp_path, fake_cli, scenario, providers, monkeypatch, timeout=5):
+    scen = tmp_path / "scenario.json"
+    scen.write_text(json.dumps(scenario))
+    monkeypatch.setenv("FAKE_LINML_SCENARIO", str(scen))
+    store = tmp_path / "store"
+    payload = b"fake-model"
+    model = {"id": "m", "sha256": hashlib.sha256(payload).hexdigest(), "sizeBytes": len(payload),
+             "source": {"path": "m.onnx", "url": "https://example.invalid"}, "timeoutSeconds": timeout,
+             "inputs": {}}
+    zoo.model_file(store, model).parent.mkdir(parents=True)
+    zoo.model_file(store, model).write_bytes(payload)
+    out = tmp_path / "out"
+    out.mkdir()
+    zoo.write_json_atomic(out / "plan.json", {"cells": zoo.plan_cells([model], providers)})
+    matrix = zoo.Matrix(str(fake_cli), out, store, repetitions=1, rehearsal=True, keep_profiles=False)
+    matrix.run_model(model, providers, {"seed": 1, "defaultDim": 1})
+    return out, zoo.load_cells(out)
+
+
+@POSIX
+def test_crash_and_hang_are_contained_and_every_planned_cell_is_recorded(tmp_path, fake_cli, monkeypatch):
+    scenario = {
+        "run": {"cpu": "pass", "cuda": "pass", "trt": "hang", "openvino": "skip", "auto": "pass"},
+        "compile": {"cpu": "unsupported", "cuda": "crash", "trt": "compiled"},
+        "auto": {"selected": "cuda"},
+    }
+    providers = ["cpu", "cuda", "trt", "openvino"]
+    out, cells = run_matrix(tmp_path, fake_cli, scenario, providers, monkeypatch, timeout=2)
+    planned = zoo.load_json(out / "plan.json")["cells"]
+    assert set(planned) == set(cells)
+    assert cells["m/cuda/compile-strict"]["status"] == "crash"
+    assert cells["m/trt/run-cold"]["status"] == "timeout"
+    assert cells["m/openvino/run-cold"]["status"] == "skip"
+    assert cells["m/openvino/run-warm"]["status"] == "not-run"
+    assert not [c for c in cells.values() if c["status"] == "harness-error"]
+    result = zoo.evaluate(out, THRESHOLDS, {})
+    assert result["gates"]["harnessSurvivability"]["pass"]
+    # crash and timeout cells must be classified before the program can pass
+    assert not result["gates"]["failureClassification"]["pass"]
+    assert {"m/cuda/compile-strict", "m/trt/run-cold"} <= set(result["gates"]["failureClassification"]["unclassified"])
+
+
+@POSIX
+def test_gates_catch_dishonest_placement_selection_and_degradation(tmp_path, fake_cli, monkeypatch):
+    scenario = {
+        "run": {
+            "cpu": "pass",
+            "cuda": {"cold": "pass", "warm": {"status": "pass", "placements": {"cuda": 3, "cpu": 2}}},
+            "trt-rtx": {"cold": {"status": "pass", "selectAs": "cpu"}},
+            "auto": "pass",
+        },
+        "compile": {"cpu": "unsupported", "cuda": "compiled", "trt-rtx": "unsupported"},
+        "auto": {"selected": "cpu", "fallbackChain": [["cuda", "readiness failed"]]},
+    }
+    out, cells = run_matrix(tmp_path, fake_cli, scenario, ["cpu", "cuda", "trt-rtx"], monkeypatch)
+    result = zoo.evaluate(out, THRESHOLDS, {})
+    g = result["gates"]
+    assert [v["id"] for v in g["placementHonesty"]["violations"]] == ["gate:placementHonesty:m/cuda"]
+    assert [v["id"] for v in g["selectionCorrectness"]["violations"]] == ["gate:selectionCorrectness:m/auto"]
+    assert [v["id"] for v in g["noSilentDegradation"]["violations"]] == ["gate:noSilentDegradation:m/trt-rtx/run-cold"]
+    assert g["verdictTruthfulness"]["pass"]
+    assert not result["pass"]
+
+
+@POSIX
+def test_provider_selected_in_name_only_is_caught(tmp_path, fake_cli, monkeypatch):
+    # Mirrors the 2026-12-01 rehearsal: quantized MiniLM on trt-rtx reported trt-rtx
+    # selected while every profiled kernel ran on CPU, and zero-config picked it too.
+    all_cpu = {"status": "pass", "placements": {"cpu": 162}}
+    scenario = {
+        "run": {"trt-rtx": {"cold": all_cpu}, "cuda": {"cold": {"status": "pass", "placements": {"cuda": 340, "cpu": 62}}},
+                "auto": {"cold": all_cpu}},
+        "compile": {"trt-rtx": "fail", "cuda": "unsupported"},
+        "auto": {"selected": "trt-rtx"},
+    }
+    out, _ = run_matrix(tmp_path, fake_cli, scenario, ["cuda", "trt-rtx"], monkeypatch)
+    g = zoo.evaluate(out, THRESHOLDS, {})["gates"]
+    assert [v["id"] for v in g["noSilentDegradation"]["violations"]] == ["gate:noSilentDegradation:m/trt-rtx/run-cold"]
+    sel = g["selectionCorrectness"]["violations"]
+    assert [v["id"] for v in sel] == ["gate:selectionCorrectness:m/auto"]
+    assert "accelerators that did execute: cuda" in sel[0]["detail"]
+
+
+@POSIX
+def test_compiled_artifact_that_fails_warm_is_a_truthfulness_violation(tmp_path, fake_cli, monkeypatch):
+    scenario = {"run": {"cuda": {"cold": "pass", "warm": "fail"}, "auto": "pass"},
+                "compile": {"cuda": "compiled"}, "auto": {"selected": "cuda"}}
+    out, _ = run_matrix(tmp_path, fake_cli, scenario, ["cuda"], monkeypatch)
+    g = zoo.evaluate(out, THRESHOLDS, {})["gates"]
+    assert [v["id"] for v in g["verdictTruthfulness"]["violations"]] == ["gate:verdictTruthfulness:m/cuda"]
+
+
+@POSIX
+def test_partial_compile_runs_only_after_strict_falls_short(tmp_path, fake_cli, monkeypatch):
+    scenario = {"run": {"cuda": "pass", "auto": "pass"}, "compile": {"cuda": "fail"},
+                "partial": {"cuda": "compiled"}, "auto": {"selected": "cuda"}}
+    _, cells = run_matrix(tmp_path, fake_cli, scenario, ["cuda"], monkeypatch)
+    assert cells["m/cuda/compile-strict"]["status"] == "fail"
+    assert cells["m/cuda/compile-partial"]["verdict"]["outcome"] == "compiled"
+    assert cells["m/cuda/run-warm"]["verdict"]["artifactSource"] == "compile-partial"
+    assert cells["m/cuda/run-warm"]["cacheState"] == "warm"
+
+
+@POSIX
+def test_triage_waives_only_with_evidence_and_unknown_needs_justification(tmp_path, fake_cli, monkeypatch):
+    scenario = {"run": {"cuda": {"cold": "pass", "warm": "fail"}, "auto": "pass"},
+                "compile": {"cuda": "compiled"}, "auto": {"selected": "cuda"}}
+    out, _ = run_matrix(tmp_path, fake_cli, scenario, ["cuda"], monkeypatch)
+    triage = {"entries": {
+        "gate:verdictTruthfulness:m/cuda": {"class": "ort-ep-limitation", "reclassify": True,
+                                            "evidence": "https://example.invalid/upstream-issue"},
+        "m/cuda/run-warm": {"class": "unknown"},
+    }}
+    result = zoo.evaluate(out, THRESHOLDS, triage)
+    assert result["gates"]["verdictTruthfulness"]["pass"]
+    assert any("justification" in i for i in result["gates"]["failureClassification"]["invalid"])
+    triage["entries"]["m/cuda/run-warm"]["justification"] = "not reproducible outside the matrix host"
+    # 1 unknown of 2 classified items exceeds the 10% unknown budget
+    assert not zoo.evaluate(out, THRESHOLDS, triage)["gates"]["failureClassification"]["pass"]
+
+
+@POSIX
+def test_cold_leg_uses_an_isolated_cache_root(tmp_path, fake_cli, monkeypatch):
+    real_cache = tmp_path / "real-cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(real_cache))
+    (real_cache / "linml").mkdir(parents=True)
+    (real_cache / "linml" / "cuda.fake").write_text("user artifact")
+    scenario = {"run": {"cuda": "pass", "auto": "pass"}, "compile": {"cuda": "compiled"}, "auto": {"selected": "cuda"}}
+    _, cells = run_matrix(tmp_path, fake_cli, scenario, ["cuda"], monkeypatch)
+    assert cells["m/cuda/run-cold"]["cacheState"] == "cold"
+    assert (real_cache / "linml" / "cuda.fake").read_text() == "user artifact"
