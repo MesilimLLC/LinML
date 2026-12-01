@@ -39,27 +39,57 @@ internal static class InputFiles
     /// <summary>Parse an inputs JSON document (file content or `serve` request line).</summary>
     public static List<TensorInput> ParseInputs(string inputsJson)
     {
-        var inputDoc = JsonSerializer.Deserialize<InputDocument>(inputsJson, JsonOptions)
+        var inputDoc = JsonSerializer.Deserialize(inputsJson, LinMLJsonContext.Default.InputDocument)
             ?? throw new InvalidOperationException("Failed to parse inputs JSON");
 
-        return inputDoc.Tensors.Select(t => new TensorInput
+        return ToTensorInputs(inputDoc);
+    }
+
+    /// <summary>Map a parsed inputs document to tensor inputs. Shared by the CLI and the native library.</summary>
+    public static List<TensorInput> ToTensorInputs(InputDocument inputDoc) =>
+        (inputDoc.Tensors ?? throw new ArgumentException("'tensors' must not be null"))
+            .Select(ToTensorInput)
+            .ToList();
+
+    private static TensorInput ToTensorInput(TensorSpec? spec, int index)
+    {
+        // JSON can set any of these to null despite the non-nullable annotations.
+        if (spec is not { Name: not null, Type: not null, Shape: not null, Data: not null })
         {
-            Name = t.Name,
-            DataType = ParseDataType(t.Type),
-            Shape = t.Shape,
-            Data = t.Data
-        }).ToList();
+            throw new ArgumentException($"tensors[{index}] and its name, type, shape and data must not be null");
+        }
+
+        return new TensorInput
+        {
+            Name = spec.Name,
+            DataType = ParseDataType(spec.Type),
+            Shape = spec.Shape,
+            Data = spec.Data
+        };
+    }
+
+    /// <summary>Synchronous <see cref="IdentifyModelAsync"/>.</summary>
+    public static ModelIdentity IdentifyModel(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return new ModelIdentity
+        {
+            Path = Path.GetFullPath(path),
+            Sha256 = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant(),
+            SizeBytes = stream.Length
+        };
     }
 
     /// <summary>Compute the identity (path, sha256, size) of a model file.</summary>
     public static async Task<ModelIdentity> IdentifyModelAsync(string path)
     {
-        var modelBytes = await File.ReadAllBytesAsync(path);
+        await using var stream = File.OpenRead(path);
+        var hash = await SHA256.HashDataAsync(stream);
         return new ModelIdentity
         {
             Path = Path.GetFullPath(path),
-            Sha256 = Convert.ToHexString(SHA256.HashData(modelBytes)).ToLowerInvariant(),
-            SizeBytes = modelBytes.Length
+            Sha256 = Convert.ToHexString(hash).ToLowerInvariant(),
+            SizeBytes = stream.Length
         };
     }
 

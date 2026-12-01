@@ -466,9 +466,9 @@ public static class ProviderArgs
         var spec = LinML.Catalog.KnownPlugins.All.FirstOrDefault(p => p.Id == provider);
         return spec is null
             ? null
-            : Commands.SetupCommand.ArchitectureNote(
+            : HostNotes.ArchitectureNote(
                     spec, System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant())
-                ?? Commands.SetupCommand.MigraphXHardwareNote(spec.Id, Commands.SetupCommand.ProbeAmdRocm());
+                ?? HostNotes.MigraphXHardwareNote(spec.Id, HostNotes.ProbeAmdRocm());
     }
 
     /// <summary>

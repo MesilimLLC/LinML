@@ -1,5 +1,6 @@
 """LinML: Linux ONNX Runtime inference integration layer and client library."""
 
+from ._native import NativeLibraryError, native_available
 from .binary import find_linml_binary, get_linml_binary
 from .client import InferenceClient
 from .cli import bench, doctor, inspect, providers_list, run, setup
@@ -34,6 +35,8 @@ __all__ = [
     "CompatibilityFinding",
     "find_linml_binary",
     "get_linml_binary",
+    "native_available",
+    "NativeLibraryError",
     "inspect",
     "run",
     "doctor",

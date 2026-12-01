@@ -37,3 +37,7 @@ linml = "linml.cli:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["linml*"]
+
+[tool.setuptools.package-data]
+# Platform wheels carry the native library; pure sdist/wheel stay empty here.
+linml = ["_native/*.so"]

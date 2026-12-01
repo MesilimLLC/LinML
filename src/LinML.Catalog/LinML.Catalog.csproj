@@ -20,6 +20,7 @@
     <InternalsVisibleTo Include="LinML.Runtime.Onnx" />
     <InternalsVisibleTo Include="linml" />
     <InternalsVisibleTo Include="LinML.Cli" />
+    <InternalsVisibleTo Include="LinML.Session" />
     <InternalsVisibleTo Include="LinML.Cli.Tests" />
   </ItemGroup>
 

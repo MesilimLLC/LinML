@@ -7,6 +7,7 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Union
 
 from .models import HealthResponse, InferenceResult, TensorSpec
+from ._payload import build_tensor_specs
 
 
 class InferenceClient:
@@ -47,32 +48,7 @@ class InferenceClient:
         Returns:
             InferenceResult with output tensors, provider info, and latency metrics.
         """
-        tensor_specs: List[Dict[str, Any]] = []
-
-        # Combine inputs and kwargs
-        combined: Dict[str, Any] = {}
-        if isinstance(inputs, dict):
-            combined.update(inputs)
-        combined.update(kwargs)
-
-        if combined:
-            for name, val in combined.items():
-                if isinstance(val, TensorSpec):
-                    tensor_specs.append(val.to_dict())
-                else:
-                    spec = TensorSpec.from_any(name=name, value=val)
-                    tensor_specs.append(spec.to_dict())
-        elif isinstance(inputs, list):
-            for item in inputs:
-                if isinstance(item, TensorSpec):
-                    tensor_specs.append(item.to_dict())
-                elif isinstance(item, dict):
-                    tensor_specs.append(item)
-                else:
-                    raise ValueError(f"Unsupported input item in list: {type(item)}")
-        else:
-            raise ValueError("No tensor inputs provided to predict().")
-
+        tensor_specs = build_tensor_specs(inputs, kwargs)
         payload = json.dumps({"tensors": tensor_specs}).encode("utf-8")
 
         url = f"{self.endpoint}/v1/models/predict"

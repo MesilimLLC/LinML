@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>LinML.Session</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <Description>Shared select-and-execute session pipeline (selection, fallback, execution) and the standard DI composition, used by the CLI and the native library.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="linml" />
+    <InternalsVisibleTo Include="LinML.Cli.Tests" />
+    <InternalsVisibleTo Include="LinML.Native" />
+    <InternalsVisibleTo Include="liblinml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LinML.Contracts\LinML.Contracts.csproj" />
+    <ProjectReference Include="..\LinML.Policy\LinML.Policy.csproj" />
+    <ProjectReference Include="..\LinML.Catalog\LinML.Catalog.csproj" />
+    <ProjectReference Include="..\LinML.Runtime.Onnx\LinML.Runtime.Onnx.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Console" />
+  </ItemGroup>
+
+</Project>

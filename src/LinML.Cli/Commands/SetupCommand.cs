@@ -380,15 +380,7 @@ public static class SetupCommand
     /// Whether an AMD GPU driver (KFD) and a ROCm user-space runtime are both present.
     /// MIGraphX needs both; the CPU vendor is irrelevant to it.
     /// </summary>
-    internal static bool ProbeAmdRocm()
-    {
-        bool hasKfd = Directory.Exists("/sys/class/kfd") || File.Exists("/dev/kfd");
-        bool hasRocmUserspace = Directory.Exists("/opt/rocm")
-            || File.Exists("/opt/rocm/lib/libmigraphx_c.so.3")
-            || File.Exists("/opt/rocm/lib/libmigraphx_c.so")
-            || IsCommandOnPath("rocm-smi");
-        return hasKfd && hasRocmUserspace;
-    }
+    internal static bool ProbeAmdRocm() => HostNotes.ProbeAmdRocm();
 
     /// <summary>
     /// Whether a Qualcomm Hexagon NPU is visible: fastrpc device nodes, or remoteproc
@@ -657,18 +649,14 @@ public static class SetupCommand
     /// or null when its architecture matches. The wording fits "{plugin}: ..." in the command output.
     /// </summary>
     internal static string? ArchitectureNote(PluginPackageSpec spec, string hostArchitecture) =>
-        string.Equals(spec.Architecture, hostArchitecture, StringComparison.OrdinalIgnoreCase)
-            ? null
-            : $"available for linux-{spec.Architecture} only; this host is {hostArchitecture}, so it will not run here.";
+        HostNotes.ArchitectureNote(spec, hostArchitecture);
 
     /// <summary>
     /// Why a plugin will not run on this host, or null when no hardware gap is known.
     /// Only MIGraphX is gated here: it needs an AMD GPU with ROCm, not an AMD CPU.
     /// </summary>
     internal static string? MigraphXHardwareNote(ProviderId id, bool amdRocm) =>
-        id == ProviderId.MigraphX && !amdRocm
-            ? "needs an AMD GPU with ROCm (/dev/kfd and /opt/rocm); not detected on this host, so it will not run here"
-            : null;
+        HostNotes.MigraphXHardwareNote(id, amdRocm);
 
     /// <summary>
     /// Whether the opt-in patched TensorRT-RTX EP applies: WSL2 on linux-x64 with an
@@ -836,32 +824,7 @@ public static class SetupCommand
         return name.Contains("RTX", StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static bool IsCommandOnPath(string command)
-    {
-        string? pathEnv = Environment.GetEnvironmentVariable("PATH");
-        if (string.IsNullOrWhiteSpace(pathEnv))
-        {
-            return false;
-        }
-
-        var separator = OperatingSystem.IsWindows() ? ';' : ':';
-        foreach (var dir in pathEnv.Split(separator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            try
-            {
-                if (File.Exists(Path.Combine(dir, command)))
-                {
-                    return true;
-                }
-            }
-            catch
-            {
-                // ignore invalid path entries
-            }
-        }
-
-        return false;
-    }
+    internal static bool IsCommandOnPath(string command) => HostNotes.IsCommandOnPath(command);
 
     private static void PrintHeader(bool dryRun)
     {

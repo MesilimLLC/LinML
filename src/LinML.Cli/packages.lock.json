@@ -47,14 +47,6 @@
           "Microsoft.Extensions.Configuration.Abstractions": "10.0.0"
         }
       },
-      "Microsoft.Extensions.DependencyInjection": {
-        "type": "Transitive",
-        "resolved": "10.0.0",
-        "contentHash": "f0RBabswJq+gRu5a+hWIobrLWiUYPKMhCD9WO3sYBAdSy3FFH14LMvLVFZc2kPSCimBLxSuitUhsd6tb0TAY6A==",
-        "dependencies": {
-          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0"
-        }
-      },
       "Microsoft.Extensions.DependencyInjection.Abstractions": {
         "type": "Transitive",
         "resolved": "10.0.0",
@@ -135,7 +127,7 @@
       "linml.catalog": {
         "type": "Project",
         "dependencies": {
-          "LinML.Contracts": "[0.6.1, )",
+          "LinML.Contracts": "[0.6.2, )",
           "Microsoft.ML.OnnxRuntime.Managed": "[1.32.0, )"
         }
       },
@@ -145,18 +137,38 @@
       "linml.policy": {
         "type": "Project",
         "dependencies": {
-          "LinML.Contracts": "[0.6.1, )",
+          "LinML.Contracts": "[0.6.2, )",
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.0, )"
         }
       },
       "linml.runtime.onnx": {
         "type": "Project",
         "dependencies": {
-          "LinML.Catalog": "[0.6.1, )",
-          "LinML.Contracts": "[0.6.1, )",
+          "LinML.Catalog": "[0.6.2, )",
+          "LinML.Contracts": "[0.6.2, )",
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.0, )",
           "Microsoft.ML.OnnxRuntime.Gpu": "[1.32.0, )",
           "Microsoft.ML.OnnxRuntime.Managed": "[1.32.0, )"
+        }
+      },
+      "linml.session": {
+        "type": "Project",
+        "dependencies": {
+          "LinML.Catalog": "[0.6.2, )",
+          "LinML.Contracts": "[0.6.2, )",
+          "LinML.Policy": "[0.6.2, )",
+          "LinML.Runtime.Onnx": "[0.6.2, )",
+          "Microsoft.Extensions.DependencyInjection": "[10.0.0, )",
+          "Microsoft.Extensions.Logging.Console": "[10.0.0, )"
+        }
+      },
+      "Microsoft.Extensions.DependencyInjection": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "f0RBabswJq+gRu5a+hWIobrLWiUYPKMhCD9WO3sYBAdSy3FFH14LMvLVFZc2kPSCimBLxSuitUhsd6tb0TAY6A==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0"
         }
       },
       "Microsoft.Extensions.Logging.Abstractions": {

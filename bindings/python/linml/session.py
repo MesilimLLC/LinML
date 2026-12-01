@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Union
 
 from .binary import get_dotnet_env, get_linml_binary
 from .client import InferenceClient
-from .models import InferenceResult, TensorOutput, TensorSpec
+from .models import HealthResponse, InferenceResult, TensorOutput, TensorSpec
 
 
 def _get_free_port() -> int:
@@ -19,7 +19,18 @@ def _get_free_port() -> int:
 
 
 class InferenceSession:
-    """Manages an active ONNX Runtime session via an embedded linml serve daemon."""
+    """Manages an active ONNX Runtime session.
+
+    By default (``backend="auto"``) the session runs in-process through liblinml
+    (the native C ABI over the same pipeline as `linml run`) when the library is
+    available, and otherwise falls back to embedding an `linml serve` daemon.
+    Pass ``backend="native"`` to require the in-process backend (an error is raised
+    if liblinml is unavailable), or ``backend="daemon"`` to always use the daemon.
+
+    Setting ``request_timeout`` needs the daemon, because an in-process call cannot
+    be interrupted: ``auto`` then uses the daemon, and ``native`` rejects it.
+    Unset, daemon requests time out after 30 seconds and native calls are unbounded.
+    """
 
     def __init__(
         self,
@@ -30,7 +41,8 @@ class InferenceSession:
         host: str = "127.0.0.1",
         port: Optional[int] = None,
         startup_timeout: float = 120.0,
-        request_timeout: float = 30.0,
+        request_timeout: Optional[float] = None,
+        backend: str = "auto",
     ):
         self.model_path = str(Path(model_path).resolve())
         if not os.path.isfile(self.model_path):
@@ -43,7 +55,20 @@ class InferenceSession:
         self._user_port = port
         self.port = port
         self.startup_timeout = startup_timeout
-        self.request_timeout = request_timeout
+        self.request_timeout = 30.0 if request_timeout is None else request_timeout
+
+        if backend not in ("auto", "native", "daemon"):
+            raise ValueError(f"backend must be 'auto', 'native' or 'daemon', not {backend!r}")
+        if request_timeout is not None:
+            if backend == "native":
+                raise ValueError(
+                    "request_timeout is not supported by backend='native'; use 'daemon' or 'auto'"
+                )
+            backend = "daemon"
+        self.backend = backend
+        self._native = None
+        self._last_provider: Optional[str] = None
+        self._last_fallback: List[Any] = []
 
         self.endpoint = ""
         self._process: Optional[subprocess.Popen] = None
@@ -51,7 +76,27 @@ class InferenceSession:
         self._server_verified = False
         self._closed = False
 
-        self._start_server()
+        if backend in ("auto", "native"):
+            from ._native import NativeLibraryError, NativeSession
+
+            try:
+                self._native = NativeSession(
+                    self.model_path, provider, dict(self.ep_options), require_provider
+                )
+                self.backend = "native"
+                self.endpoint = "native://in-process"
+            except NativeLibraryError as exc:
+                if backend == "native":
+                    raise RuntimeError(
+                        f"backend='native' requested but liblinml could not be loaded: {exc}"
+                    ) from exc
+                # auto: fall through to the daemon backend
+            # A loadable library whose session creation fails is a real error
+            # (bad model, unmet provider requirement); do not mask it by falling back.
+
+        if self._native is None:
+            self.backend = "daemon"
+            self._start_server()
 
     def _start_server(self):
         max_attempts = 3 if self._user_port is None else 1
@@ -160,8 +205,15 @@ class InferenceSession:
         **kwargs: Any,
     ) -> InferenceResult:
         """Run model inference on the active session."""
-        if self._closed or not self._client:
+        if self._closed:
             raise RuntimeError("InferenceSession is closed.")
+        if self._native is not None:
+            result = self._native.predict(inputs, **kwargs)
+            self._last_provider = result.selected_provider
+            self._last_fallback = result.fallback_chain
+            return result
+        if self._client is None:
+            raise RuntimeError("InferenceSession is not connected.")
         return self._client.predict(inputs=inputs, **kwargs)
 
     def run(
@@ -201,8 +253,19 @@ class InferenceSession:
 
     def health(self):
         """Query server health and selected provider status."""
-        if self._closed or not self._client:
+        if self._closed:
             raise RuntimeError("InferenceSession is closed.")
+        if self._native is not None:
+            selected = self._last_provider or getattr(self._native, "selected_provider", None) or self.provider or "auto"
+            return HealthResponse(
+                status="healthy",
+                service="linml-native",
+                selected_provider=selected,
+                fallback_chain=self._last_fallback,
+                model={"path": self.model_path},
+            )
+        if self._client is None:
+            raise RuntimeError("InferenceSession is not connected.")
         return self._client.health()
 
     def close(self):
@@ -210,6 +273,13 @@ class InferenceSession:
         if self._closed:
             return
         self._closed = True
+
+        if self._native is not None:
+            try:
+                self._native.close()
+            finally:
+                self._native = None
+            return
 
         if self._client:
             if self._server_verified and self._process and self._process.poll() is None:

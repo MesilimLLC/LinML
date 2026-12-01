@@ -14,6 +14,7 @@
     <PackageVersion Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.32.0" />
 
     <!-- Logging -->
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.0" />
 
