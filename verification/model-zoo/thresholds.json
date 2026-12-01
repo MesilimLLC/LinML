@@ -7,7 +7,15 @@
     "Decision rules from the RFC's Phase 3, encoded so 'zoo.py gate' can evaluate them mechanically.",
     "A gate violation can be waived only by a triage entry with reclassify=true and non-empty evidence; that mirrors 'fixed or reclassified with evidence'."
   ],
-  "providers": ["cpu", "cuda", "trt", "trt-rtx", "openvino", "qnn", "migraphx"],
+  "providers": [
+    "cpu",
+    "cuda",
+    "trt",
+    "trt-rtx",
+    "openvino",
+    "qnn",
+    "migraphx"
+  ],
   "repetitions": 1,
   "gates": {
     "harnessSurvivability": {
@@ -20,7 +28,8 @@
     },
     "placementHonesty": {
       "description": "A strict compile reported as compiled must not run any kernel on CPU in the warm run (non-CPU providers).",
-      "maxUnwaivedViolations": 0
+      "maxUnwaivedViolations": 0,
+      "decision": "2026-12-01 (maintainer): strict, no exemption for CPU-assigned shape subgraphs. A violation from shape kernels is waived through triage with evidence (the kernel names); revisit after the first measured run if waivers keep citing the same kernels."
     },
     "selectionCorrectness": {
       "description": "Zero-config run must not fail while an explicit provider run passed, must not reject a provider whose explicit run passed, and must not select an accelerator that then runs no kernel.",
@@ -28,7 +37,12 @@
     },
     "failureClassification": {
       "description": "Every failing cell and every gate violation has a triage class; 'unknown' needs a justification.",
-      "allowedClasses": ["linml-defect", "ort-ep-limitation", "model-defect", "unknown"],
+      "allowedClasses": [
+        "linml-defect",
+        "ort-ep-limitation",
+        "model-defect",
+        "unknown"
+      ],
       "maxUnknownFraction": 0.1
     },
     "noSilentDegradation": {
