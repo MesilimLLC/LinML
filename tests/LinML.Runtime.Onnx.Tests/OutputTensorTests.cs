@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text.Json;
 using LinML.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.ML.OnnxRuntime;
@@ -61,15 +62,31 @@ public class OutputTensorTests
         Assert.Contains("2147483647", ex.Message);
     }
 
-    [Fact]
-    public void Read_keeps_large_integers_float_holds_exactly()
+    [Theory]
+    [InlineData(16_777_218L)] // float holds it, but the limit is one range for every value
+    [InlineData(134_217_728L)] // 2^27: float holds it, JSON writes 134217730
+    [InlineData(-1_099_511_627_776L)] // -2^40: JSON writes -1.0995116E+12
+    [InlineData(long.MinValue)]
+    public void Read_rejects_a_large_integer_json_could_change(long value)
     {
-        var output = NamedOnnxValue.CreateFromTensor(
-            "ids", new DenseTensor<long>(new[] { 1_000_000_000L, long.MinValue }, new[] { 2 }));
+        var output = NamedOnnxValue.CreateFromTensor("ids", new DenseTensor<long>(new[] { value }, new[] { 1 }));
 
-        var result = OutputTensorReader.Read(output);
+        var ex = Assert.Throws<NotSupportedException>(() => OutputTensorReader.Read(output));
 
-        Assert.Equal([1_000_000_000f, -9_223_372_036_854_775_808f], result.Data);
+        Assert.Contains("'ids'", ex.Message);
+        Assert.Contains(value.ToString(CultureInfo.InvariantCulture), ex.Message);
+    }
+
+    [Fact]
+    public void Read_returns_integers_up_to_the_limit_unchanged_through_json()
+    {
+        long[] values = [-16_777_216, -16_777_215, 0, 10_000_000, 16_777_215, 16_777_216];
+        var output = NamedOnnxValue.CreateFromTensor("ids", new DenseTensor<long>(values, new[] { values.Length }));
+
+        string json = JsonSerializer.Serialize(OutputTensorReader.Read(output).Data);
+
+        // The Python, Go and Rust bindings read JSON numbers as doubles.
+        Assert.Equal(values.Select(v => (double)v), JsonSerializer.Deserialize<double[]>(json)!);
     }
 
     [Fact]

@@ -12,11 +12,11 @@ namespace LinML.Runtime.Onnx;
 internal static class OutputTensorReader
 {
     /// <summary>
-    /// 2^63, one past <see cref="long.MaxValue"/>, and what that value becomes as a float. On
-    /// .NET 9 and later, casting it to long saturates at <see cref="long.MaxValue"/>, so a
-    /// round-trip comparison alone would accept a value the float does not hold.
+    /// 2^24. Float32 holds every integer up to this magnitude, and JSON writes each of them in
+    /// full. Beyond it, even a value float32 holds exactly can be written rounded (134217728 as
+    /// 134217730), which a consumer reading doubles takes as a different integer.
     /// </summary>
-    private const float TwoToThe63 = 9_223_372_036_854_775_808f;
+    private const long LargestExactInteger = 1L << 24;
 
     public static TensorOutput Read(NamedOnnxValue output) => output.Value switch
     {
@@ -30,14 +30,13 @@ internal static class OutputTensorReader
 
     private static float Exact(long value, string name)
     {
-        float result = value;
-        if (result >= TwoToThe63 || (long)result != value)
+        if (value is < -LargestExactInteger or > LargestExactInteger)
         {
             throw new NotSupportedException(
-                $"Output '{name}' holds {value}, which float32 cannot represent exactly. LinML returns output data as float32.");
+                $"Output '{name}' holds {value}. LinML returns output data as float32, so it returns integers only from {-LargestExactInteger} to {LargestExactInteger}.");
         }
 
-        return result;
+        return value;
     }
 
     private static string Describe(object? value) => value switch
