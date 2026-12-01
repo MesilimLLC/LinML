@@ -161,40 +161,19 @@ public static class CompileCommand
         OnnxCompiler.CompileOutcome outcome;
         try
         {
-            // Vendored resolution is provider-specific: it discovers the right plugin
-            // variant (e.g. the WSL2-patched trt-rtx build) and preloads bundled
-            // dependency libraries only for the requested provider, so it runs per
-            // target, exactly like `linml run`.
-            var mappings = ProviderArgs.ResolveEpLibraries(epLibraryArgs, target);
-            IEnumerable<string> explicitArgs = epLibraryArgs;
-            if (matrix)
-            {
-                mappings = mappings.Where(kv => ProviderArgs.IsMappingFor(kv.Key, target))
-                    .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
-                explicitArgs = epLibraryArgs.Where(arg =>
-                {
-                    int split = arg.IndexOf('=');
-                    return split > 0 && ProviderArgs.IsMappingFor(arg[..split].Trim(), target);
-                });
-            }
-            var epLibraries = ProviderArgs.RegisterEpLibraries(mappings, explicitArgs, requiredProvider: target);
+            var epLibraries = RegisterTargetLibraries(target, epLibraryArgs, matrix);
 
             var snapshotDirectory = Directory.CreateTempSubdirectory("linml-compile-");
-            string? modelDigestForSidecar = null;
-            IReadOnlyDictionary<string, string>? scopedOptionsForSidecar = null;
+            string modelDigest;
+            IReadOnlyDictionary<string, string> scopedOptions;
             try
             {
                 string snapshot = EpContextCache.CopyModelSnapshot(model, snapshotDirectory.FullName);
-                string modelDigest = EpContextCache.ModelDigest(snapshot);
-                var scopedOptions = ProviderArgs.OptionsForProvider(epOptions, target);
-                modelDigestForSidecar = modelDigest;
-                scopedOptionsForSidecar = scopedOptions;
-                if (artifact is null)
-                {
-                    artifact = EpContextCache.CompiledModelPath(
-                        EpContextCache.CacheRoot(), target.Value, ortVersion, modelDigest, scopedOptions,
-                        EpContextCache.PluginBuildDigest(target.Value, epLibraries));
-                }
+                modelDigest = EpContextCache.ModelDigest(snapshot);
+                scopedOptions = ProviderArgs.OptionsForProvider(epOptions, target);
+                artifact ??= EpContextCache.CompiledModelPath(
+                    EpContextCache.CacheRoot(), target.Value, ortVersion, modelDigest, scopedOptions,
+                    EpContextCache.PluginBuildDigest(target.Value, epLibraries));
                 outcome = OnnxCompiler.CompileForProvider(
                     snapshot, target, artifact, scopedOptions, epLibraries,
                     errorIfNoNodesCompiled: !allowPartial);
@@ -205,30 +184,21 @@ public static class CompileCommand
             }
 
             // Sidecar: only for cache-keyed artifacts (explicit --output stays untouched).
-            // Best-effort — the artifact is already valid without it; a failure here
-            // must not turn a successful compile into a failure.
-            if (outcome.Success && output is null && artifact is not null)
+            if (outcome.Success && output is null)
             {
-                try
+                TryWriteSidecar(artifact, new CacheSidecar
                 {
-                    EpContextCacheScanner.WriteSidecar(artifact, new CacheSidecar
-                    {
-                        ModelPath = Path.GetFullPath(model),
-                        ModelDigest = modelDigestForSidecar,
-                        Provider = target.Value,
-                        OrtVersion = ortVersion,
-                        Options = scopedOptionsForSidecar is { Count: > 0 } opts ? new Dictionary<string, string>(opts) : null,
-                        ArtifactBytes = outcome.ArtifactBytes,
-                        CreatedUtc = DateTimeOffset.UtcNow,
-                        LinmlVersion = typeof(CompileCommand).Assembly
-                            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()
-                            ?.InformationalVersion,
-                    });
-                }
-                catch (Exception ex)
-                {
-                    Console.Error.WriteLine($"Warning: compiled artifact written, but the cache sidecar could not be written: {ex.Message}");
-                }
+                    ModelPath = Path.GetFullPath(model),
+                    ModelDigest = modelDigest,
+                    Provider = target.Value,
+                    OrtVersion = ortVersion,
+                    Options = scopedOptions.Count > 0 ? new Dictionary<string, string>(scopedOptions) : null,
+                    ArtifactBytes = outcome.ArtifactBytes,
+                    CreatedUtc = DateTimeOffset.UtcNow,
+                    LinmlVersion = typeof(CompileCommand).Assembly
+                        .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()
+                        ?.InformationalVersion,
+                });
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -236,15 +206,62 @@ public static class CompileCommand
             outcome = new OnnxCompiler.CompileOutcome(false, ex.Message, TimeSpan.Zero, 0);
         }
 
-        string detail = outcome.Success
-            ? outcome.Unsupported
-                ? $"no nodes compiled; passthrough artifact -> {artifact}"
-                : $"compiled in {outcome.Duration.TotalMilliseconds:F0}ms, {outcome.ArtifactBytes} bytes -> {artifact}"
-            : outcome.Unsupported
+        return new MatrixRow(target.Value, outcome.Success, DescribeOutcome(outcome, artifact),
+            (long)outcome.Duration.TotalMilliseconds, outcome.ArtifactBytes, outcome.Unsupported);
+    }
+
+    /// <summary>
+    /// Resolves and registers the plugin libraries for one target. Vendored resolution is
+    /// provider-specific: it discovers the right plugin variant (e.g. the WSL2-patched
+    /// trt-rtx build) and preloads bundled dependency libraries only for the requested
+    /// provider, so it runs per target, exactly like `linml run`.
+    /// </summary>
+    private static IReadOnlyDictionary<string, string> RegisterTargetLibraries(
+        ProviderId target,
+        string[] epLibraryArgs,
+        bool matrix)
+    {
+        var mappings = ProviderArgs.ResolveEpLibraries(epLibraryArgs, target);
+        IEnumerable<string> explicitArgs = epLibraryArgs;
+        if (matrix)
+        {
+            mappings = mappings.Where(kv => ProviderArgs.IsMappingFor(kv.Key, target))
+                .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+            explicitArgs = epLibraryArgs.Where(arg =>
+            {
+                int split = arg.IndexOf('=');
+                return split > 0 && ProviderArgs.IsMappingFor(arg[..split].Trim(), target);
+            });
+        }
+        return ProviderArgs.RegisterEpLibraries(mappings, explicitArgs, requiredProvider: target);
+    }
+
+    // Best-effort: the artifact is already valid without the sidecar, so a failure here
+    // must not turn a successful compile into a failure.
+    private static void TryWriteSidecar(string artifact, CacheSidecar sidecar)
+    {
+        try
+        {
+            EpContextCacheScanner.WriteSidecar(artifact, sidecar);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Warning: compiled artifact written, but the cache sidecar could not be written: {ex.Message}");
+        }
+    }
+
+    private static string DescribeOutcome(OnnxCompiler.CompileOutcome outcome, string? artifact)
+    {
+        if (!outcome.Success)
+        {
+            return outcome.Unsupported
                 ? "EP does not support AOT compilation"
                 : outcome.ErrorMessage ?? "compile failed";
-        return new MatrixRow(target.Value, outcome.Success, detail,
-            (long)outcome.Duration.TotalMilliseconds, outcome.ArtifactBytes, outcome.Unsupported);
+        }
+
+        return outcome.Unsupported
+            ? $"no nodes compiled; passthrough artifact -> {artifact}"
+            : $"compiled in {outcome.Duration.TotalMilliseconds:F0}ms, {outcome.ArtifactBytes} bytes -> {artifact}";
     }
 
     private static void WriteRows(List<MatrixRow> rows, bool json)
@@ -269,5 +286,4 @@ public static class CompileCommand
             Console.WriteLine($"{r.Provider,-12} {status,-11} {r.Detail}");
         }
     }
-
 }
