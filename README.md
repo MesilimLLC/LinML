@@ -51,9 +51,9 @@ LinML also provides `LinML.Catalog`, the Linux counterpart to WinML's `Execution
 
 | Component | Version | NuGet | Notes |
 |-----------|---------|-------|-------|
-| **CLI** (`linml`) | `0.7.0` | — | Self-contained `linux-x64`, `linux-arm64` binaries |
-| **LinML.Catalog** | `0.7.0` | [![NuGet Catalog](https://img.shields.io/nuget/v/LinML.Catalog.svg?label=LinML.Catalog&color=blue)](https://www.nuget.org/packages/LinML.Catalog) | Plugin EP vendoring & registration |
-| **LinML.Contracts** | `0.7.0` | [![NuGet Contracts](https://img.shields.io/nuget/v/LinML.Contracts.svg?label=LinML.Contracts&color=blue)](https://www.nuget.org/packages/LinML.Contracts) | Pure contracts & data models |
+| **CLI** (`linml`) | `0.7.2` | — | Self-contained `linux-x64`, `linux-arm64` binaries |
+| **LinML.Catalog** | `0.7.2` | [![NuGet Catalog](https://img.shields.io/nuget/v/LinML.Catalog.svg?label=LinML.Catalog&color=blue)](https://www.nuget.org/packages/LinML.Catalog) | Plugin EP vendoring & registration |
+| **LinML.Contracts** | `0.7.2` | [![NuGet Contracts](https://img.shields.io/nuget/v/LinML.Contracts.svg?label=LinML.Contracts&color=blue)](https://www.nuget.org/packages/LinML.Contracts) | Pure contracts & data models |
 | **Runtime** | — | — | ONNX Runtime 1.32.x |
 
 See [CHANGELOG.md](CHANGELOG.md) for full release history.
@@ -70,7 +70,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full release history.
 | `NvTensorRTRTXExecutionProvider` | ✅ Verified (Native Linux) | NVIDIA GeForce RTX 4090 | Verified in Daytona cloud runtime; on WSL2 the stock plugin exposes no devices (virtual PCI constraint), so use the [patched build](#plugin-execution-providers); **x86_64 and Linux aarch64 (SBSA)**; aarch64 not yet verified on hardware; [install](#plugin-execution-providers) |
 | `OpenVINOExecutionProvider` | ✅ Verified | Intel Xeon CPU | Plugin EP 1.6.1; dynamically registered at runtime; **x86_64 only**; [install and requirements](#plugin-execution-providers) |
 | `MIGraphXExecutionProvider` | ✅ Verified | AMD Instinct MI355X (gfx950) | ROCm / MIGraphX verified in Daytona sandbox; **x86_64 only**; [install and requirements](#plugin-execution-providers) |
-| `QNNExecutionProvider` | 🔌 Catalog plugin, unverified | Qualcomm Snapdragon (aarch64) | `linml catalog install qnn`; not verified on hardware (no Snapdragon NPU available); **aarch64 only**; [install](#plugin-execution-providers) |
+| `QNNExecutionProvider` | ✅ Inference verified | Qualcomm Dragonwing (aarch64, Hexagon NPU) | QNN 2.6.0; **aarch64 only**; [install](#plugin-execution-providers) |
 
 See the [Compatibility Report](docs/compatibility.md) for detailed hardware matrices, driver requirements, and known constraints.
 
@@ -89,8 +89,8 @@ curl -fsSL https://raw.githubusercontent.com/mesalimllc/LinML/main/scripts/insta
 # Or install and automatically set up GPU dependencies (cuDNN, TensorRT, plugins):
 curl -fsSL https://raw.githubusercontent.com/mesalimllc/LinML/main/scripts/install.sh | bash -s -- --gpu
 
-# Explicit version and architecture:
-bash scripts/install.sh --version v0.7.0 --target ~/.local/share/linml --bin-dir ~/.local/bin
+# Install a specific release:
+bash scripts/install.sh --version v0.7.2 --target ~/.local/share/linml --bin-dir ~/.local/bin
 ```
 
 Pre-built archives (`linml-<version>-linux-x64.tar.gz`, `linml-<version>-linux-arm64.tar.gz`) and SHA-256 checksums are also downloadable directly from [GitHub Releases](https://github.com/mesalimllc/LinML/releases).
@@ -201,7 +201,7 @@ The CLI finds these in `~/.local/linml-deps` automatically. Pass `--root <dir>` 
 **QNN**
 - Linux aarch64 with a Qualcomm Snapdragon NPU (Hexagon HTP). On x86_64 hosts the catalog reports QNN as not applicable.
 - ONNX Runtime 1.24.1 or newer.
-- Not verified on hardware: no Snapdragon NPU was available for testing.
+- Inference was verified on a Qualcomm Dragonwing device in Qualcomm Device Cloud. The test model ran on the Hexagon DSP and matched the CPU reference output. AOT compilation remains unverified. [Compatibility report](docs/compatibility.md)
 
 **MIGraphX**
 - An AMD GPU, with ROCm installed at `/opt/rocm` and MIGraphX 2.17 or newer. The plugin loads `libmigraphx_c.so.3`. Check it with `ls /opt/rocm/lib/libmigraphx_c.so.3`.
