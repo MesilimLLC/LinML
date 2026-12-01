@@ -1,0 +1,14 @@
+[package]
+name = "linml"
+version = "0.6.2"
+edition = "2021"
+description = "Safe Rust bindings for liblinml (LinML C ABI): in-process ONNX inference with hardware-abstracted execution providers"
+license = "MIT"
+repository = "https://github.com/mesalimllc/LinML"
+documentation = "https://github.com/mesalimllc/LinML/blob/main/bindings/rust/README.md"
+keywords = ["onnx", "inference", "machine-learning", "onnxruntime"]
+links = "linml"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

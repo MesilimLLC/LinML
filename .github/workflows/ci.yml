@@ -120,6 +120,30 @@ jobs:
           LINML_PLAT_NAME=manylinux_2_34_x86_64 python -m build --wheel
           python -c "import glob, zipfile; names = zipfile.ZipFile(glob.glob('dist/*.whl')[0]).namelist(); assert 'linml/_native/liblinml.so' in names, names; assert 'linml/_native/libonnxruntime.so' in names, names; print('wheel contains native library OK')"
 
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+
+      - name: Go binding tests
+        working-directory: bindings/go
+        env:
+          CGO_LDFLAGS: -L${{ github.workspace }}/artifacts/native/linux-x64 -Wl,-rpath,${{ github.workspace }}/artifacts/native/linux-x64
+        run: |
+          go vet ./...
+          go test -v .
+
+      - name: Setup Rust
+        # Pin the toolchain action to a commit SHA (CWE-494); dtolnay/rust-toolchain
+        # tracks toolchain names as branches, so this must be a full SHA.
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - name: Rust binding tests
+        working-directory: bindings/rust
+        env:
+          LINML_NATIVE_LIB_DIR: ${{ github.workspace }}/artifacts/native/linux-x64
+        run: cargo test --locked
+
   build-and-test-arm64:
     name: Build and Test (ARM64)
     runs-on: ubuntu-24.04-arm
