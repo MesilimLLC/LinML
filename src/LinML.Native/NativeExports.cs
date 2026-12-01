@@ -203,12 +203,12 @@ public static class NativeExports
     {
         epLibraries = null;
         error = null;
-        IReadOnlyDictionary<string, string> explicitLibraries;
+        // Parsing registers nothing: an inherited mapping registered ahead of resolution
+        // would block a different path that resolution picks (e.g. TRT_RTX_CUSTOM_EP).
+        IReadOnlyDictionary<string, string> inherited;
         try
         {
-            explicitLibraries = ProviderArgs.RegisterEpLibraries(
-                ProviderArgs.ParseEpLibraries(Array.Empty<string>()),
-                Array.Empty<string>(), warnings: null);
+            inherited = ProviderArgs.ParseEpLibraries(Array.Empty<string>());
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -219,9 +219,12 @@ public static class NativeExports
 
         try
         {
+            // Same resolution as `linml run`: all vendored plugins for auto selection.
+            var resolved = preferred is null
+                ? ProviderArgs.ResolveAllVendoredEpLibraries(Array.Empty<string>())
+                : ProviderArgs.ResolveEpLibraries(Array.Empty<string>(), preferred);
             epLibraries = ProviderArgs.RegisterEpLibraries(
-                ProviderArgs.ResolveEpLibraries(Array.Empty<string>(), preferred),
-                Array.Empty<string>(), requiredProvider: preferred);
+                resolved, Array.Empty<string>(), requiredProvider: preferred);
             return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -231,8 +234,17 @@ public static class NativeExports
                 error = $"Required provider '{providerName ?? "unknown"}' unavailable: {ex.Message}";
                 return false;
             }
-            epLibraries = explicitLibraries;
+        }
+
+        try
+        {
+            epLibraries = ProviderArgs.RegisterEpLibraries(inherited, Array.Empty<string>());
             return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            error = $"failed to register EP libraries: {ex.Message}";
+            return false;
         }
     }
 
