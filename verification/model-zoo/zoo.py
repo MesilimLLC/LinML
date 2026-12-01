@@ -260,7 +260,7 @@ def parse_json_stdout(stdout: str) -> Any:
 def error_reason(res: dict[str, Any]) -> str:
     if res.get("launchError"):
         return f"launch failed: {res['launchError']}"
-    lines = [l.strip() for l in res["stderr"].splitlines() if l.strip()]
+    lines = [text.strip() for text in res["stderr"].splitlines() if text.strip()]
     for line in lines:
         if "Error" in line:
             return line
