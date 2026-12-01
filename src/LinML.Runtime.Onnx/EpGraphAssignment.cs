@@ -160,6 +160,11 @@ internal static class EpGraphAssignment
             }
 
             IntPtr apiBase = Marshal.GetDelegateForFunctionPointer<OrtGetApiBaseFn>(getApiBaseExport)();
+            if (apiBase == IntPtr.Zero)
+            {
+                return null;
+            }
+
             // OrtApiBase is { GetApi, GetVersionString }; GetApi returns null for unsupported versions.
             IntPtr getApi = Marshal.ReadIntPtr(apiBase, 0);
             IntPtr table = Marshal.GetDelegateForFunctionPointer<GetApiFn>(getApi)(MinApiVersion);

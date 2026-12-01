@@ -28,7 +28,32 @@ public class EpGraphAssignmentTests
         Assert.Equal(EpGraphAssignment.SlotGetErrorMessage, fields.IndexOf("GetErrorMessage"));
         Assert.Equal(EpGraphAssignment.SlotReleaseStatus, fields.IndexOf("ReleaseStatus"));
         Assert.Equal(EpGraphAssignment.SlotCreateEnvWithOptions, fields.IndexOf("CreateEnvWithOptions"));
+
+        // The assignment block follows CreateEnvWithOptions in the C header. Wrappers up to 1.32
+        // end their mirror before it, so those slots are proven end to end by
+        // Reports_every_fixture_node_on_the_cpu_ep (which calls all three); a wrapper that mirrors
+        // them is checked here too.
         Assert.Equal(EpGraphAssignment.SlotCreateEnvWithOptions + 1, EpGraphAssignment.SlotSessionGetEpGraphAssignmentInfo);
+        Assert.Equal(EpGraphAssignment.SlotSessionGetEpGraphAssignmentInfo + 1, EpGraphAssignment.SlotEpAssignedSubgraphGetEpName);
+        Assert.Equal(EpGraphAssignment.SlotEpAssignedSubgraphGetEpName + 1, EpGraphAssignment.SlotEpAssignedSubgraphGetNodes);
+        foreach (var (name, slot) in new[]
+                 {
+                     ("Session_GetEpGraphAssignmentInfo", EpGraphAssignment.SlotSessionGetEpGraphAssignmentInfo),
+                     ("EpAssignedSubgraph_GetEpName", EpGraphAssignment.SlotEpAssignedSubgraphGetEpName),
+                     ("EpAssignedSubgraph_GetNodes", EpGraphAssignment.SlotEpAssignedSubgraphGetNodes),
+                 })
+        {
+            int index = fields.IndexOf(name);
+            if (index >= 0)
+            {
+                Assert.Equal(slot, index);
+            }
+            else
+            {
+                // Not mirrored: then the mirror must end before this slot, never overlap it.
+                Assert.True(fields.Count <= slot, $"{name} not mirrored, yet the mirror reaches slot {slot}");
+            }
+        }
     }
 
     [Fact]
