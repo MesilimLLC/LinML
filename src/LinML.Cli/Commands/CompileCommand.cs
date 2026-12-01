@@ -17,7 +17,7 @@ public static class CompileCommand
 {
     private static readonly string[] MatrixProviders = ["cpu", "cuda", "trt", "trt-rtx", "openvino", "qnn", "migraphx"];
 
-    private sealed record MatrixRow(string Provider, bool Success, string Detail, long Ms, long Bytes, bool Unsupported);
+    private sealed record MatrixRow(string Provider, bool Success, string Detail, long Ms, long Bytes, bool Unsupported, bool Verified);
 
     public static Command Create(Microsoft.Extensions.DependencyInjection.ServiceProvider _, Option<bool> jsonOption)
     {
@@ -30,12 +30,15 @@ public static class CompileCommand
         var epLibraryOption = new Option<string[]>("--ep-library") { Description = "Plugin EP library as name=path (repeatable)" };
         var allowPartialOption = new Option<bool>("--allow-partial") { Description = "Allow a partially compiled artifact: subgraphs the provider cannot compile stay on CPU fallback inside the artifact. If nothing compiles, no artifact is written and the provider reports unsupported" };
 
+        var verifyOption = new Option<bool>("--verify") { Description = "After compiling, load the artifact into a session for the same provider and publish it only if it loads (slower: TensorRT builds an engine). Without it the artifact is only checked for compiled nodes" };
+
         command.Options.Add(modelOption);
         command.Options.Add(providerOption);
         command.Options.Add(outputOption);
         command.Options.Add(epOptionOption);
         command.Options.Add(epLibraryOption);
         command.Options.Add(allowPartialOption);
+        command.Options.Add(verifyOption);
 
         command.SetAction(parseResult => Execute(
             parseResult.GetValue(modelOption)!,
@@ -44,6 +47,7 @@ public static class CompileCommand
             parseResult.GetValue(epOptionOption) ?? [],
             parseResult.GetValue(epLibraryOption) ?? [],
             parseResult.GetValue(allowPartialOption),
+            parseResult.GetValue(verifyOption),
             parseResult.GetValue(jsonOption)));
 
         return command;
@@ -56,6 +60,7 @@ public static class CompileCommand
         string[] epOptionArgs,
         string[] epLibraryArgs,
         bool allowPartial,
+        bool verify,
         bool json)
     {
         if (!File.Exists(model))
@@ -98,7 +103,7 @@ public static class CompileCommand
             var rows = new List<MatrixRow>();
             foreach (var target in targets)
             {
-                rows.Add(CompileTarget(model, target, output, ortVersion, epOptions, epLibraryArgs, allowPartial, matrix: providerName is null));
+                rows.Add(CompileTarget(model, target, output, ortVersion, epOptions, epLibraryArgs, allowPartial, verify, matrix: providerName is null));
             }
 
             WriteRows(rows, json);
@@ -155,6 +160,7 @@ public static class CompileCommand
         IReadOnlyDictionary<string, string> epOptions,
         string[] epLibraryArgs,
         bool allowPartial,
+        bool verify,
         bool matrix)
     {
         string? artifact = output;
@@ -176,7 +182,7 @@ public static class CompileCommand
                     EpContextCache.PluginBuildDigest(target.Value, epLibraries));
                 outcome = OnnxCompiler.CompileForProvider(
                     snapshot, target, artifact, scopedOptions, epLibraries,
-                    errorIfNoNodesCompiled: !allowPartial);
+                    errorIfNoNodesCompiled: !allowPartial, verifyLoad: verify);
             }
             finally
             {
@@ -214,7 +220,7 @@ public static class CompileCommand
         }
 
         return new MatrixRow(target.Value, outcome.Success, DescribeOutcome(outcome, artifact),
-            (long)outcome.Duration.TotalMilliseconds, outcome.ArtifactBytes, outcome.Unsupported);
+            (long)outcome.Duration.TotalMilliseconds, outcome.ArtifactBytes, outcome.Unsupported, outcome.Verified);
     }
 
     /// <summary>
@@ -297,7 +303,8 @@ public static class CompileCommand
                 : outcome.ErrorMessage ?? "compile failed";
         }
 
-        return $"compiled in {outcome.Duration.TotalMilliseconds:F0}ms, {outcome.ArtifactBytes} bytes -> {artifact}";
+        string verified = outcome.Verified ? ", verified loadable" : "";
+        return $"compiled in {outcome.Duration.TotalMilliseconds:F0}ms, {outcome.ArtifactBytes} bytes{verified} -> {artifact}";
     }
 
     private static void WriteRows(List<MatrixRow> rows, bool json)
@@ -311,7 +318,8 @@ public static class CompileCommand
                 unsupported = r.Unsupported,
                 detail = r.Detail,
                 durationMs = r.Ms,
-                artifactBytes = r.Bytes
+                artifactBytes = r.Bytes,
+                verified = r.Verified
             })));
             return;
         }

@@ -87,6 +87,127 @@ public sealed class OnnxCompilerTests
         Assert.Single(Directory.GetFileSystemEntries(dir.Path));
     }
 
+    // compile --verify: an artifact that ORT cannot load is not published. The load check
+    // runs on the freshly compiled temp file, before it replaces anything at outputPath.
+
+    private static string WriteFile(TempDirectory dir, string name, byte[] bytes)
+    {
+        string path = Path.Combine(dir.Path, name);
+        File.WriteAllBytes(path, bytes);
+        return path;
+    }
+
+    private static OnnxCompiler.CompileOutcome Finish(
+        string temp, string output, Action<string>? verifyLoad, bool partialAllowed = true) =>
+        OnnxCompiler.FinishCompile(
+            temp, output, partialAllowed, verifyLoad, System.Diagnostics.Stopwatch.GetTimestamp());
+
+    [Fact]
+    public void FinishCompile_VerifyFails_PublishesNothingAndReportsTheLoadError()
+    {
+        using var dir = new TempDirectory();
+        string temp = WriteFile(dir, "out.tmp-1.onnx", CreateModel("EPContext"));
+        string output = Path.Combine(dir.Path, "out.onnx");
+
+        var outcome = Finish(temp, output,
+            _ => throw new InvalidOperationException("Fatal error: com.microsoft:Fused_0 is not a registered function/op"));
+
+        Assert.False(outcome.Success);
+        Assert.False(outcome.Unsupported);
+        Assert.False(outcome.Verified);
+        Assert.Equal(0, outcome.ArtifactBytes);
+        Assert.Contains("failed to load", outcome.ErrorMessage);
+        Assert.Contains("is not a registered function/op", outcome.ErrorMessage);
+        Assert.False(File.Exists(output), "an artifact that does not load must not be published");
+        Assert.Empty(Directory.GetFileSystemEntries(dir.Path));
+    }
+
+    [Fact]
+    public void FinishCompile_VerifyFails_LeavesExistingOutputFileUntouched()
+    {
+        using var dir = new TempDirectory();
+        string temp = WriteFile(dir, "out.tmp-1.onnx", CreateModel("EPContext"));
+        string output = WriteFile(dir, "out.onnx", [9, 8, 7]);
+
+        var outcome = Finish(temp, output, _ => throw new InvalidOperationException("no"));
+
+        Assert.False(outcome.Success);
+        Assert.Equal(new byte[] { 9, 8, 7 }, File.ReadAllBytes(output));
+        Assert.Single(Directory.GetFileSystemEntries(dir.Path));
+    }
+
+    [Fact]
+    public void FinishCompile_VerifyPasses_PublishesAndReportsVerified()
+    {
+        using var dir = new TempDirectory();
+        byte[] artifact = CreateModel("EPContext");
+        string temp = WriteFile(dir, "out.tmp-1.onnx", artifact);
+        string output = Path.Combine(dir.Path, "out.onnx");
+        string? loaded = null;
+        bool existedWhenLoaded = false;
+
+        var outcome = Finish(temp, output, path =>
+        {
+            loaded = path;
+            existedWhenLoaded = File.Exists(path);
+        });
+
+        Assert.True(outcome.Success);
+        Assert.True(outcome.Verified);
+        Assert.Equal(artifact.Length, outcome.ArtifactBytes);
+        Assert.Equal(artifact, File.ReadAllBytes(output));
+        Assert.False(File.Exists(temp));
+        // The check ran on the temp file, before it was moved into place.
+        Assert.Equal(temp, loaded);
+        Assert.True(existedWhenLoaded);
+    }
+
+    [Fact]
+    public void FinishCompile_WithoutVerify_PublishesWithoutClaimingItWasVerified()
+    {
+        using var dir = new TempDirectory();
+        string temp = WriteFile(dir, "out.tmp-1.onnx", CreateModel("EPContext"));
+        string output = Path.Combine(dir.Path, "out.onnx");
+
+        var outcome = Finish(temp, output, verifyLoad: null);
+
+        Assert.True(outcome.Success);
+        Assert.False(outcome.Verified);
+        Assert.True(File.Exists(output));
+    }
+
+    [Fact]
+    public void FinishCompile_NothingCompiled_DoesNotRunTheLoadCheck()
+    {
+        using var dir = new TempDirectory();
+        string temp = WriteFile(dir, "out.tmp-1.onnx", CreateModel("Identity"));
+        string output = Path.Combine(dir.Path, "out.onnx");
+        bool ran = false;
+
+        var outcome = Finish(temp, output, _ => ran = true);
+
+        Assert.True(outcome.NothingCompiled);
+        Assert.False(outcome.Verified);
+        Assert.False(ran, "there is no artifact to load when nothing was compiled");
+    }
+
+    [Fact]
+    public void VerifyLoads_RejectsAnArtifactOrtCannotLoad()
+    {
+        using var dir = new TempDirectory();
+        // An EPContext node and no execution provider that can run it.
+        string unloadable = WriteFile(dir, "unloadable.onnx", CreateModel("EPContext"));
+
+        Assert.ThrowsAny<Exception>(() =>
+            OnnxCompiler.VerifyLoads(unloadable, ProviderId.Cpu, options: null, epLibraries: null));
+    }
+
+    [Fact]
+    public void VerifyLoads_AcceptsAnArtifactOrtCanLoad()
+    {
+        OnnxCompiler.VerifyLoads(FixtureModel(), ProviderId.Cpu, options: null, epLibraries: null);
+    }
+
     private sealed class TempDirectory : IDisposable
     {
         public string Path { get; } = Directory.CreateTempSubdirectory("linml-compiler-test-").FullName;

@@ -23,6 +23,8 @@ public static class OnnxCompiler
     /// providers that carries the same <see cref="Unsupported"/> flag, but for a plugin EP
     /// it does not (zero nodes there may only mean the EP claimed none from this model),
     /// whereas this partial path has always flagged <see cref="Unsupported"/> and still does.
+    /// <see cref="Verified"/> is true only when a load check was requested and the published
+    /// artifact passed it.
     /// </summary>
     public sealed record CompileOutcome(
         bool Success,
@@ -30,7 +32,8 @@ public static class OnnxCompiler
         TimeSpan Duration,
         long ArtifactBytes,
         bool Unsupported = false,
-        bool NothingCompiled = false);
+        bool NothingCompiled = false,
+        bool Verified = false);
 
     /// <summary>
     /// Compiles <paramref name="modelPath"/> for <paramref name="provider"/> into a
@@ -38,7 +41,10 @@ public static class OnnxCompiler
     /// EP registration is identical to session creation because it flows through the
     /// same <see cref="EpAppender"/> path. Never throws for compile failures: the
     /// outcome carries the verdict, which is what makes this usable as a
-    /// compatibility probe.
+    /// compatibility probe. With <c>verifyLoad</c>, the compiled artifact is also loaded into
+    /// a throwaway session for the same provider before it is published; one that fails to
+    /// load is not published and the outcome is a failure carrying the load error. That costs
+    /// a session creation (for TensorRT, an engine build), so it is off by default.
     /// </summary>
     public static CompileOutcome CompileForProvider(
         string modelPath,
@@ -46,7 +52,8 @@ public static class OnnxCompiler
         string outputPath,
         IReadOnlyDictionary<string, string>? options = null,
         IReadOnlyDictionary<string, string>? epLibraries = null,
-        bool errorIfNoNodesCompiled = true)
+        bool errorIfNoNodesCompiled = true,
+        bool verifyLoad = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelPath);
         ArgumentNullException.ThrowIfNull(provider);
@@ -80,37 +87,12 @@ public static class OnnxCompiler
             }
 
             compileOptions.CompileModel();
-            // With partial compile allowed, ORT does not throw when an EP compiles zero
-            // nodes; it still writes a file, and a file with no EPContext node is not a
-            // compiled artifact. Do not publish it: the cache would hand it to every later
-            // session, which may not even be able to load it (the built-in TensorRT EP
-            // writes fused TRTKernel nodes that no runtime can resolve) and would silently
-            // fall back to the original model each time. Report a failed, unsupported compile
-            // (see CompileOutcome for how that differs from strict mode on plugin EPs).
-            // Inspect node op_type fields so unrelated model text cannot change the verdict.
-            if (!errorIfNoNodesCompiled)
-            {
-                bool compiledSomething;
-                using (var compiledModel = File.OpenRead(tempPath))
-                {
-                    compiledSomething = ContainsEpContextOperator(compiledModel);
-                }
-
-                if (!compiledSomething)
-                {
-                    TryDelete(tempPath);
-                    CudaStickyError.Clear();
-                    return new CompileOutcome(
-                        false, NoArtifactMessage, System.Diagnostics.Stopwatch.GetElapsedTime(start), 0,
-                        Unsupported: true, NothingCompiled: true);
-                }
-            }
-
-            File.Move(tempPath, outputPath, overwrite: true);
-            CudaStickyError.Clear();
-
-            long bytes = File.Exists(outputPath) ? new FileInfo(outputPath).Length : 0;
-            return new CompileOutcome(true, null, System.Diagnostics.Stopwatch.GetElapsedTime(start), bytes);
+            return FinishCompile(
+                tempPath, outputPath, partialAllowed: !errorIfNoNodesCompiled,
+                verifyLoad: verifyLoad
+                    ? path => VerifyLoads(path, provider, options, epLibraries)
+                    : null,
+                start);
         }
         catch (Exception ex)
         {
@@ -126,6 +108,87 @@ public static class OnnxCompiler
                 : ex.Message;
             return new CompileOutcome(false, errorMessage, System.Diagnostics.Stopwatch.GetElapsedTime(start), 0, unsupported);
         }
+    }
+
+    /// <summary>
+    /// Decides whether the freshly compiled <paramref name="tempPath"/> becomes the artifact
+    /// at <paramref name="outputPath"/>, and moves it there if so.
+    /// </summary>
+    internal static CompileOutcome FinishCompile(
+        string tempPath,
+        string outputPath,
+        bool partialAllowed,
+        Action<string>? verifyLoad,
+        long start)
+    {
+        // With partial compile allowed, ORT does not throw when an EP compiles zero
+        // nodes; it still writes a file, and a file with no EPContext node is not a
+        // compiled artifact. Do not publish it: the cache would hand it to every later
+        // session, which may not even be able to load it (the built-in TensorRT EP
+        // writes fused TRTKernel nodes that no runtime can resolve) and would silently
+        // fall back to the original model each time. Report a failed, unsupported compile
+        // (see CompileOutcome for how that differs from strict mode on plugin EPs).
+        // Inspect node op_type fields so unrelated model text cannot change the verdict.
+        if (partialAllowed)
+        {
+            bool compiledSomething;
+            using (var compiledModel = File.OpenRead(tempPath))
+            {
+                compiledSomething = ContainsEpContextOperator(compiledModel);
+            }
+
+            if (!compiledSomething)
+            {
+                TryDelete(tempPath);
+                CudaStickyError.Clear();
+                return new CompileOutcome(
+                    false, NoArtifactMessage, System.Diagnostics.Stopwatch.GetElapsedTime(start), 0,
+                    Unsupported: true, NothingCompiled: true);
+            }
+        }
+
+        // Opt-in: prove the artifact loads before it replaces anything. Having an EPContext
+        // node is only a stand-in for "loads"; this is the real test, run on the temp file so
+        // an artifact ORT rejects is never published and an existing outputPath is untouched.
+        bool verified = false;
+        if (verifyLoad is not null)
+        {
+            try
+            {
+                verifyLoad(tempPath);
+                verified = true;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                TryDelete(tempPath);
+                CudaStickyError.Clear();
+                return new CompileOutcome(
+                    false, $"compiled artifact failed to load and was not written: {ex.Message}",
+                    System.Diagnostics.Stopwatch.GetElapsedTime(start), 0);
+            }
+        }
+
+        File.Move(tempPath, outputPath, overwrite: true);
+        CudaStickyError.Clear();
+
+        long bytes = File.Exists(outputPath) ? new FileInfo(outputPath).Length : 0;
+        return new CompileOutcome(true, null, System.Diagnostics.Stopwatch.GetElapsedTime(start), bytes, Verified: verified);
+    }
+
+    /// <summary>
+    /// Loads <paramref name="artifactPath"/> into a throwaway session for
+    /// <paramref name="provider"/>, set up exactly as session creation sets it up.
+    /// Throws if ONNX Runtime cannot load it.
+    /// </summary>
+    internal static void VerifyLoads(
+        string artifactPath,
+        ProviderId provider,
+        IReadOnlyDictionary<string, string>? options,
+        IReadOnlyDictionary<string, string>? epLibraries)
+    {
+        using var sessionOptions = new SessionOptions();
+        EpAppender.Append(sessionOptions, provider, options, epLibraries);
+        using var session = new InferenceSession(artifactPath, sessionOptions);
     }
 
     /// <summary>Detail reported when a partial-allowed compile produced no EPContext node.</summary>

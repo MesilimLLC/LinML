@@ -89,6 +89,46 @@ public class CompileCommandTests
     }
 }
 
+public class CompileVerifyOptionTests
+{
+    // --verify loads the artifact a compile produced. When nothing was compiled there is
+    // no artifact, so the verdict is the same as without the flag and nothing was verified.
+    [Fact]
+    public async Task Compile_CpuAllowPartialVerify_NothingCompiled_ReportsNoArtifactAndNotVerified()
+    {
+        string model = CliTestHost.Fixture("model.onnx");
+        if (!File.Exists(model))
+        {
+            return;
+        }
+
+        string output = Path.Combine(Path.GetTempPath(), $"linml-compile-{Guid.NewGuid():N}.onnx");
+        try
+        {
+            var (exitCode, stdout, _) = await Task.Run(() => CliTestHost.Run(
+                "compile", "--model", model, "--provider", "cpu", "--output", output,
+                "--allow-partial", "--verify", "--json"));
+
+            Assert.Equal(1, exitCode);
+            Assert.False(File.Exists(output));
+
+            using var doc = JsonDocument.Parse(stdout);
+            var row = doc.RootElement[0];
+            Assert.False(row.GetProperty("success").GetBoolean());
+            Assert.True(row.GetProperty("unsupported").GetBoolean());
+            Assert.False(row.GetProperty("verified").GetBoolean());
+            Assert.Contains("no artifact written", row.GetProperty("detail").GetString());
+        }
+        finally
+        {
+            if (File.Exists(output))
+            {
+                File.Delete(output);
+            }
+        }
+    }
+}
+
 /// <summary>
 /// Artifacts that earlier versions cached for a compile that produced no EPContext node.
 /// Runs in the WslProbe collection because XDG_CACHE_HOME is redirected process-wide.
