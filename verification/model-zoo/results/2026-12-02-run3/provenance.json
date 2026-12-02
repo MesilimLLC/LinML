@@ -1,0 +1,13 @@
+{
+  "linmlSourceSha": "5288d7b9292ded71bb7d4a592c85ca9dbf5812fe",
+  "linmlSourceTree": "origin/main at 5288d7b9292ded71bb7d4a592c85ca9dbf5812fe (includes #81, #82, #83, #84, #85, #86); built from a detached worktree",
+  "linmlBinary": "linml",
+  "linmlVersion": "0.7.2",
+  "harnessSha": "25e58d6ed6d0e55c29069b5094446448a3003892",
+  "harnessTree": "feature/model-zoo (#81) at 25e58d6ed6d0e55c29069b5094446448a3003892, frozen; corpus.json, thresholds.json and zoo.py are identical on main 5288d7b9292ded71bb7d4a592c85ca9dbf5812fe",
+  "previousRuns": [
+    "<results>/measured-2026-12-01",
+    "<results>/measured-2026-12-01-r2"
+  ],
+  "note": "env.json repo.sha is null: WSL cannot read this worktree's git metadata; the two SHAs above are authoritative."
+}

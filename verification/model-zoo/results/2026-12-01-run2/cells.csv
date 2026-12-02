@@ -1,0 +1,233 @@
+cellId,status,selectedProvider,profiledProviders,artifactUse,reason
+all-minilm-l6-v2-quantized/auto/run-auto,pass,CUDAExecutionProvider,CPUExecutionProvider;CUDAExecutionProvider,not-observable,"<ts> [E:onnxruntime:CSharpOnnxRuntime, tensorrt_execution_provider.h:98 log] [<ts> ERROR] ModelImporter.cpp:149: ERROR: ModelImporter.cpp:987 In function importModel:"
+all-minilm-l6-v2-quantized/cpu/compile-partial,unsupported,,,,
+all-minilm-l6-v2-quantized/cpu/compile-strict,unsupported,,,,
+all-minilm-l6-v2-quantized/cpu/run-cold,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+all-minilm-l6-v2-quantized/cpu/run-warm,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+all-minilm-l6-v2-quantized/cuda/compile-partial,unsupported,,,,
+all-minilm-l6-v2-quantized/cuda/compile-strict,unsupported,,,,
+all-minilm-l6-v2-quantized/cuda/run-cold,pass,CUDAExecutionProvider,CPUExecutionProvider;CUDAExecutionProvider,not-observable,
+all-minilm-l6-v2-quantized/cuda/run-warm,pass,CUDAExecutionProvider,CPUExecutionProvider;CUDAExecutionProvider,not-observable,
+all-minilm-l6-v2-quantized/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2-quantized/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2-quantized/migraphx/run-cold,skip,,,,"Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so with error: libmigraphx_c.so.3: cannot open shared object file: No such file or directory migraphx is not applicable on this host: needs an AMD GPU with ROCm (/dev/kfd and /opt/rocm); not detected on this host, so it will not run here."
+all-minilm-l6-v2-quantized/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2-quantized/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2-quantized/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2-quantized/openvino/run-cold,skip,,,,Error: Provider selection failed: Provider 'OpenVINOExecutionProvider' failed readiness at phase Load: Provider 'OpenVINOExecutionProvider' is registered with ORT but exposes no EP devices on this host.
+all-minilm-l6-v2-quantized/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2-quantized/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2-quantized/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2-quantized/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
+all-minilm-l6-v2-quantized/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2-quantized/trt-rtx/compile-partial,unsupported,,,,"<ts> [E:onnxruntime:, tensorrt_rtx_execution_provider.h:201 log] [<ts> ERROR] ModelImporter.cpp:140: While parsing node number 610 [MatMulInteger -> ""/encoder/layer.5/intermediate/dense/MatMul_output_0_output_quantized""]:"
+all-minilm-l6-v2-quantized/trt-rtx/compile-strict,fail,,,,"<ts> [E:onnxruntime:, tensorrt_rtx_execution_provider.h:201 log] [<ts> ERROR] ModelImporter.cpp:140: While parsing node number 610 [MatMulInteger -> ""/encoder/layer.5/intermediate/dense/MatMul_output_0_output_quantized""]:"
+all-minilm-l6-v2-quantized/trt-rtx/run-cold,unsupported,,,,Error: Required provider 'NvTensorRTRTXExecutionProvider' cannot run this model: Provider 'NvTensorRTRTXExecutionProvider' accepted the session but claimed none of the model's nodes; all 458 would run on CPUExecutionProvider. The provider does not support this model's operators.
+all-minilm-l6-v2-quantized/trt-rtx/run-warm,unsupported,,,,Error: Required provider 'NvTensorRTRTXExecutionProvider' cannot run this model: Provider 'NvTensorRTRTXExecutionProvider' accepted the session but claimed none of the model's nodes; all 458 would run on CPUExecutionProvider. The provider does not support this model's operators.
+all-minilm-l6-v2-quantized/trt/compile-partial,fail,,,,"<ts> [E:onnxruntime:CSharpOnnxRuntime, tensorrt_execution_provider.h:98 log] [<ts> ERROR] ModelImporter.cpp:149: ERROR: ModelImporter.cpp:987 In function importModel:"
+all-minilm-l6-v2-quantized/trt/compile-strict,fail,,,,"<ts> [E:onnxruntime:CSharpOnnxRuntime, tensorrt_execution_provider.h:98 log] [<ts> ERROR] ModelImporter.cpp:149: ERROR: ModelImporter.cpp:987 In function importModel:"
+all-minilm-l6-v2-quantized/trt/run-cold,fail,,,,"<ts> [E:onnxruntime:, inference_session.cc:3437 operator()] Exception during initialization: /onnxruntime_src/onnxruntime/core/providers/tensorrt/tensorrt_execution_provider.cc:2344 SubGraphCollection_t onnxruntime::TensorrtExecutionProvider::GetSupportedList(SubGraphCollection_t, int, int, const onnxruntime::GraphViewer&, bool*) const [ONNXRuntimeError] : 1 : FAIL : TensorRT input: /embeddings/position_embeddings/Gather_output_0 has no shape specified. Please run shape inference on the onnx model first. Details can be found in https://onnxruntime.ai/docs/execution-providers/TensorRT-Executio…"
+all-minilm-l6-v2-quantized/trt/run-warm,not-run,,,,no compile leg produced an artifact
+all-minilm-l6-v2/auto/run-auto,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+all-minilm-l6-v2/cpu/compile-partial,unsupported,,,,
+all-minilm-l6-v2/cpu/compile-strict,unsupported,,,,
+all-minilm-l6-v2/cpu/run-cold,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+all-minilm-l6-v2/cpu/run-warm,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+all-minilm-l6-v2/cuda/compile-partial,unsupported,,,,
+all-minilm-l6-v2/cuda/compile-strict,unsupported,,,,
+all-minilm-l6-v2/cuda/run-cold,pass,CUDAExecutionProvider,CPUExecutionProvider;CUDAExecutionProvider,not-observable,
+all-minilm-l6-v2/cuda/run-warm,pass,CUDAExecutionProvider,CPUExecutionProvider;CUDAExecutionProvider,not-observable,
+all-minilm-l6-v2/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2/migraphx/run-cold,skip,,,,"Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so with error: libmigraphx_c.so.3: cannot open shared object file: No such file or directory migraphx is not applicable on this host: needs an AMD GPU with ROCm (/dev/kfd and /opt/rocm); not detected on this host, so it will not run here."
+all-minilm-l6-v2/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2/openvino/run-cold,skip,,,,Error: Provider selection failed: Provider 'OpenVINOExecutionProvider' failed readiness at phase Load: Provider 'OpenVINOExecutionProvider' is registered with ORT but exposes no EP devices on this host.
+all-minilm-l6-v2/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
+all-minilm-l6-v2/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+all-minilm-l6-v2/trt-rtx/compile-partial,not-run,,,,strict compile produced an artifact
+all-minilm-l6-v2/trt-rtx/compile-strict,pass,,,,
+all-minilm-l6-v2/trt-rtx/run-cold,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+all-minilm-l6-v2/trt-rtx/run-warm,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+all-minilm-l6-v2/trt/compile-partial,unsupported,,,,
+all-minilm-l6-v2/trt/compile-strict,unsupported,,,,
+all-minilm-l6-v2/trt/run-cold,pass,TensorrtExecutionProvider,TensorrtExecutionProvider,not-observable,
+all-minilm-l6-v2/trt/run-warm,pass,TensorrtExecutionProvider,TensorrtExecutionProvider,rejected,"<ts> [E:onnxruntime:, inference_session.cc:4680 EndProfiling] Could not write a profile because no model was loaded."
+bertsquad-12/auto/run-auto,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+bertsquad-12/cpu/compile-partial,unsupported,,,,
+bertsquad-12/cpu/compile-strict,unsupported,,,,
+bertsquad-12/cpu/run-cold,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+bertsquad-12/cpu/run-warm,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+bertsquad-12/cuda/compile-partial,unsupported,,,,
+bertsquad-12/cuda/compile-strict,unsupported,,,,
+bertsquad-12/cuda/run-cold,pass,CUDAExecutionProvider,CPUExecutionProvider;CUDAExecutionProvider,not-observable,
+bertsquad-12/cuda/run-warm,pass,CUDAExecutionProvider,CPUExecutionProvider;CUDAExecutionProvider,not-observable,
+bertsquad-12/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+bertsquad-12/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+bertsquad-12/migraphx/run-cold,skip,,,,"Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so with error: libmigraphx_c.so.3: cannot open shared object file: No such file or directory migraphx is not applicable on this host: needs an AMD GPU with ROCm (/dev/kfd and /opt/rocm); not detected on this host, so it will not run here."
+bertsquad-12/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+bertsquad-12/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+bertsquad-12/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+bertsquad-12/openvino/run-cold,skip,,,,Error: Provider selection failed: Provider 'OpenVINOExecutionProvider' failed readiness at phase Load: Provider 'OpenVINOExecutionProvider' is registered with ORT but exposes no EP devices on this host.
+bertsquad-12/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+bertsquad-12/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+bertsquad-12/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+bertsquad-12/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
+bertsquad-12/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+bertsquad-12/trt-rtx/compile-partial,not-run,,,,strict compile produced an artifact
+bertsquad-12/trt-rtx/compile-strict,pass,,,,
+bertsquad-12/trt-rtx/run-cold,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+bertsquad-12/trt-rtx/run-warm,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+bertsquad-12/trt/compile-partial,unsupported,,,,
+bertsquad-12/trt/compile-strict,unsupported,,,,
+bertsquad-12/trt/run-cold,pass,TensorrtExecutionProvider,TensorrtExecutionProvider,not-observable,
+bertsquad-12/trt/run-warm,pass,TensorrtExecutionProvider,TensorrtExecutionProvider,rejected,"<ts> [E:onnxruntime:, inference_session.cc:4680 EndProfiling] Could not write a profile because no model was loaded."
+convnext-tiny-opset18/auto/run-auto,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+convnext-tiny-opset18/cpu/compile-partial,unsupported,,,,
+convnext-tiny-opset18/cpu/compile-strict,unsupported,,,,
+convnext-tiny-opset18/cpu/run-cold,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+convnext-tiny-opset18/cpu/run-warm,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+convnext-tiny-opset18/cuda/compile-partial,unsupported,,,,
+convnext-tiny-opset18/cuda/compile-strict,unsupported,,,,
+convnext-tiny-opset18/cuda/run-cold,pass,CUDAExecutionProvider,CUDAExecutionProvider,not-observable,
+convnext-tiny-opset18/cuda/run-warm,pass,CUDAExecutionProvider,CUDAExecutionProvider,not-observable,
+convnext-tiny-opset18/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+convnext-tiny-opset18/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+convnext-tiny-opset18/migraphx/run-cold,skip,,,,"Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so with error: libmigraphx_c.so.3: cannot open shared object file: No such file or directory migraphx is not applicable on this host: needs an AMD GPU with ROCm (/dev/kfd and /opt/rocm); not detected on this host, so it will not run here."
+convnext-tiny-opset18/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+convnext-tiny-opset18/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+convnext-tiny-opset18/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+convnext-tiny-opset18/openvino/run-cold,skip,,,,Error: Provider selection failed: Provider 'OpenVINOExecutionProvider' failed readiness at phase Load: Provider 'OpenVINOExecutionProvider' is registered with ORT but exposes no EP devices on this host.
+convnext-tiny-opset18/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+convnext-tiny-opset18/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+convnext-tiny-opset18/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+convnext-tiny-opset18/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
+convnext-tiny-opset18/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+convnext-tiny-opset18/trt-rtx/compile-partial,not-run,,,,strict compile produced an artifact
+convnext-tiny-opset18/trt-rtx/compile-strict,pass,,,,
+convnext-tiny-opset18/trt-rtx/run-cold,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+convnext-tiny-opset18/trt-rtx/run-warm,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+convnext-tiny-opset18/trt/compile-partial,unsupported,,,,
+convnext-tiny-opset18/trt/compile-strict,unsupported,,,,
+convnext-tiny-opset18/trt/run-cold,pass,TensorrtExecutionProvider,TensorrtExecutionProvider,not-observable,
+convnext-tiny-opset18/trt/run-warm,pass,TensorrtExecutionProvider,TensorrtExecutionProvider,rejected,"<ts> [E:onnxruntime:, inference_session.cc:4680 EndProfiling] Could not write a profile because no model was loaded."
+mobilenetv2-7/auto/run-auto,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+mobilenetv2-7/cpu/compile-partial,unsupported,,,,
+mobilenetv2-7/cpu/compile-strict,unsupported,,,,
+mobilenetv2-7/cpu/run-cold,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+mobilenetv2-7/cpu/run-warm,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+mobilenetv2-7/cuda/compile-partial,unsupported,,,,
+mobilenetv2-7/cuda/compile-strict,unsupported,,,,
+mobilenetv2-7/cuda/run-cold,pass,CUDAExecutionProvider,CUDAExecutionProvider,not-observable,
+mobilenetv2-7/cuda/run-warm,pass,CUDAExecutionProvider,CUDAExecutionProvider,not-observable,
+mobilenetv2-7/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+mobilenetv2-7/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+mobilenetv2-7/migraphx/run-cold,skip,,,,"Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so with error: libmigraphx_c.so.3: cannot open shared object file: No such file or directory migraphx is not applicable on this host: needs an AMD GPU with ROCm (/dev/kfd and /opt/rocm); not detected on this host, so it will not run here."
+mobilenetv2-7/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+mobilenetv2-7/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+mobilenetv2-7/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+mobilenetv2-7/openvino/run-cold,skip,,,,Error: Provider selection failed: Provider 'OpenVINOExecutionProvider' failed readiness at phase Load: Provider 'OpenVINOExecutionProvider' is registered with ORT but exposes no EP devices on this host.
+mobilenetv2-7/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+mobilenetv2-7/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+mobilenetv2-7/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+mobilenetv2-7/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
+mobilenetv2-7/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+mobilenetv2-7/trt-rtx/compile-partial,not-run,,,,strict compile produced an artifact
+mobilenetv2-7/trt-rtx/compile-strict,pass,,,,
+mobilenetv2-7/trt-rtx/run-cold,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+mobilenetv2-7/trt-rtx/run-warm,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+mobilenetv2-7/trt/compile-partial,unsupported,,,,
+mobilenetv2-7/trt/compile-strict,unsupported,,,,
+mobilenetv2-7/trt/run-cold,pass,TensorrtExecutionProvider,TensorrtExecutionProvider,not-observable,
+mobilenetv2-7/trt/run-warm,pass,TensorrtExecutionProvider,TensorrtExecutionProvider,rejected,"<ts> [E:onnxruntime:, inference_session.cc:4680 EndProfiling] Could not write a profile because no model was loaded."
+resnet50-v1-12-qdq/auto/run-auto,pass,CUDAExecutionProvider,CPUExecutionProvider;CUDAExecutionProvider,not-observable,"<ts> [E:onnxruntime:CSharpOnnxRuntime, tensorrt_execution_provider.h:98 log] [<ts> ERROR] ModelImporter.cpp:138: While parsing node number 11 [QuantizeLinear -> ""resnetv17_stage4_batchnorm9_fwd_quantized""]:"
+resnet50-v1-12-qdq/cpu/compile-partial,unsupported,,,,
+resnet50-v1-12-qdq/cpu/compile-strict,unsupported,,,,
+resnet50-v1-12-qdq/cpu/run-cold,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+resnet50-v1-12-qdq/cpu/run-warm,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+resnet50-v1-12-qdq/cuda/compile-partial,unsupported,,,,
+resnet50-v1-12-qdq/cuda/compile-strict,unsupported,,,,
+resnet50-v1-12-qdq/cuda/run-cold,pass,CUDAExecutionProvider,CPUExecutionProvider;CUDAExecutionProvider,not-observable,
+resnet50-v1-12-qdq/cuda/run-warm,pass,CUDAExecutionProvider,CPUExecutionProvider;CUDAExecutionProvider,not-observable,
+resnet50-v1-12-qdq/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12-qdq/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12-qdq/migraphx/run-cold,skip,,,,"Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so with error: libmigraphx_c.so.3: cannot open shared object file: No such file or directory migraphx is not applicable on this host: needs an AMD GPU with ROCm (/dev/kfd and /opt/rocm); not detected on this host, so it will not run here."
+resnet50-v1-12-qdq/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12-qdq/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12-qdq/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12-qdq/openvino/run-cold,skip,,,,Error: Provider selection failed: Provider 'OpenVINOExecutionProvider' failed readiness at phase Load: Provider 'OpenVINOExecutionProvider' is registered with ORT but exposes no EP devices on this host.
+resnet50-v1-12-qdq/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12-qdq/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12-qdq/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12-qdq/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
+resnet50-v1-12-qdq/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12-qdq/trt-rtx/compile-partial,unsupported,,,,"<ts> [E:onnxruntime:, tensorrt_rtx_execution_provider.h:201 log] [<ts> ERROR] ModelImporter.cpp:140: While parsing node number 9 [Cast -> ""data_quantized""]:"
+resnet50-v1-12-qdq/trt-rtx/compile-strict,fail,,,,"<ts> [E:onnxruntime:, tensorrt_rtx_execution_provider.h:201 log] [<ts> ERROR] ModelImporter.cpp:140: While parsing node number 9 [Cast -> ""data_quantized""]:"
+resnet50-v1-12-qdq/trt-rtx/run-cold,unsupported,,,,Error: Required provider 'NvTensorRTRTXExecutionProvider' cannot run this model: Provider 'NvTensorRTRTXExecutionProvider' accepted the session but claimed none of the model's nodes; all 349 would run on CPUExecutionProvider. The provider does not support this model's operators.
+resnet50-v1-12-qdq/trt-rtx/run-warm,unsupported,,,,Error: Required provider 'NvTensorRTRTXExecutionProvider' cannot run this model: Provider 'NvTensorRTRTXExecutionProvider' accepted the session but claimed none of the model's nodes; all 349 would run on CPUExecutionProvider. The provider does not support this model's operators.
+resnet50-v1-12-qdq/trt/compile-partial,unsupported,,,,"<ts> [E:onnxruntime:CSharpOnnxRuntime, tensorrt_execution_provider.h:98 log] [<ts> ERROR] ModelImporter.cpp:138: While parsing node number 11 [QuantizeLinear -> ""resnetv17_stage4_batchnorm9_fwd_quantized""]:"
+resnet50-v1-12-qdq/trt/compile-strict,unsupported,,,,"<ts> [E:onnxruntime:CSharpOnnxRuntime, tensorrt_execution_provider.h:98 log] [<ts> ERROR] ModelImporter.cpp:138: While parsing node number 11 [QuantizeLinear -> ""resnetv17_stage4_batchnorm9_fwd_quantized""]:"
+resnet50-v1-12-qdq/trt/run-cold,unsupported,,,,"<ts> [E:onnxruntime:CSharpOnnxRuntime, tensorrt_execution_provider.h:98 log] [<ts> ERROR] IDequantizeLayer::setPrecision: Error Code 3: API Usage Error (Parameter check failed, condition: isQuantized(dataType) || (uint8QDQSupported() && dataType == DataType::kUINT8). A DequantizeLayer can only run in DataType::kINT8, DataType::kFP8, DataType::kFP4, or DataType::kINT4 precision In setPrecision at /_src/optimizer/api/layers/dequantizeLayer.cpp:131)"
+resnet50-v1-12-qdq/trt/run-warm,unsupported,,,,"<ts> [E:onnxruntime:CSharpOnnxRuntime, tensorrt_execution_provider.h:98 log] [<ts> ERROR] IDequantizeLayer::setPrecision: Error Code 3: API Usage Error (Parameter check failed, condition: isQuantized(dataType) || (uint8QDQSupported() && dataType == DataType::kUINT8). A DequantizeLayer can only run in DataType::kINT8, DataType::kFP8, DataType::kFP4, or DataType::kINT4 precision In setPrecision at /_src/optimizer/api/layers/dequantizeLayer.cpp:131)"
+resnet50-v1-12/auto/run-auto,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+resnet50-v1-12/cpu/compile-partial,unsupported,,,,
+resnet50-v1-12/cpu/compile-strict,unsupported,,,,
+resnet50-v1-12/cpu/run-cold,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+resnet50-v1-12/cpu/run-warm,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+resnet50-v1-12/cuda/compile-partial,unsupported,,,,
+resnet50-v1-12/cuda/compile-strict,unsupported,,,,
+resnet50-v1-12/cuda/run-cold,pass,CUDAExecutionProvider,CUDAExecutionProvider,not-observable,
+resnet50-v1-12/cuda/run-warm,pass,CUDAExecutionProvider,CUDAExecutionProvider,not-observable,
+resnet50-v1-12/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12/migraphx/run-cold,skip,,,,"Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so with error: libmigraphx_c.so.3: cannot open shared object file: No such file or directory migraphx is not applicable on this host: needs an AMD GPU with ROCm (/dev/kfd and /opt/rocm); not detected on this host, so it will not run here."
+resnet50-v1-12/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12/openvino/run-cold,skip,,,,Error: Provider selection failed: Provider 'OpenVINOExecutionProvider' failed readiness at phase Load: Provider 'OpenVINOExecutionProvider' is registered with ORT but exposes no EP devices on this host.
+resnet50-v1-12/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
+resnet50-v1-12/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+resnet50-v1-12/trt-rtx/compile-partial,not-run,,,,strict compile produced an artifact
+resnet50-v1-12/trt-rtx/compile-strict,pass,,,,
+resnet50-v1-12/trt-rtx/run-cold,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+resnet50-v1-12/trt-rtx/run-warm,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+resnet50-v1-12/trt/compile-partial,unsupported,,,,
+resnet50-v1-12/trt/compile-strict,unsupported,,,,
+resnet50-v1-12/trt/run-cold,pass,TensorrtExecutionProvider,TensorrtExecutionProvider,not-observable,
+resnet50-v1-12/trt/run-warm,pass,TensorrtExecutionProvider,TensorrtExecutionProvider,rejected,"<ts> [E:onnxruntime:, inference_session.cc:4680 EndProfiling] Could not write a profile because no model was loaded."
+yolov4/auto/run-auto,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+yolov4/cpu/compile-partial,unsupported,,,,
+yolov4/cpu/compile-strict,unsupported,,,,
+yolov4/cpu/run-cold,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+yolov4/cpu/run-warm,pass,CPUExecutionProvider,CPUExecutionProvider,not-observable,
+yolov4/cuda/compile-partial,unsupported,,,,
+yolov4/cuda/compile-strict,unsupported,,,,
+yolov4/cuda/run-cold,pass,CUDAExecutionProvider,CPUExecutionProvider;CUDAExecutionProvider,not-observable,
+yolov4/cuda/run-warm,pass,CUDAExecutionProvider,CPUExecutionProvider;CUDAExecutionProvider,not-observable,
+yolov4/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+yolov4/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+yolov4/migraphx/run-cold,skip,,,,"Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so with error: libmigraphx_c.so.3: cannot open shared object file: No such file or directory migraphx is not applicable on this host: needs an AMD GPU with ROCm (/dev/kfd and /opt/rocm); not detected on this host, so it will not run here."
+yolov4/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+yolov4/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+yolov4/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+yolov4/openvino/run-cold,skip,,,,Error: Provider selection failed: Provider 'OpenVINOExecutionProvider' failed readiness at phase Load: Provider 'OpenVINOExecutionProvider' is registered with ORT but exposes no EP devices on this host.
+yolov4/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+yolov4/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
+yolov4/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
+yolov4/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
+yolov4/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
+yolov4/trt-rtx/compile-partial,not-run,,,,strict compile produced an artifact
+yolov4/trt-rtx/compile-strict,pass,,,,
+yolov4/trt-rtx/run-cold,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+yolov4/trt-rtx/run-warm,pass,NvTensorRTRTXExecutionProvider,NvTensorRTRTXExecutionProvider,not-observable,
+yolov4/trt/compile-partial,unsupported,,,,
+yolov4/trt/compile-strict,unsupported,,,,
+yolov4/trt/run-cold,pass,TensorrtExecutionProvider,TensorrtExecutionProvider,not-observable,
+yolov4/trt/run-warm,pass,TensorrtExecutionProvider,TensorrtExecutionProvider,rejected,"<ts> [E:onnxruntime:, inference_session.cc:4680 EndProfiling] Could not write a profile because no model was loaded."

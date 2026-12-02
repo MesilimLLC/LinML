@@ -1,0 +1,58 @@
+{
+  "evaluatedUtc": "2026-12-01T15:35:00+00:00",
+  "rehearsal": false,
+  "pass": true,
+  "statusCounts": {
+    "pass": 70,
+    "unsupported": 54,
+    "not-run": 79,
+    "skip": 24,
+    "fail": 5
+  },
+  "gates": {
+    "harnessSurvivability": {
+      "pass": true,
+      "planned": 232,
+      "recorded": 232,
+      "missing": [],
+      "harnessErrors": []
+    },
+    "failureClassification": {
+      "pass": true,
+      "needing": 5,
+      "unclassified": [],
+      "invalid": [],
+      "unknownFraction": 0.0
+    },
+    "verdictTruthfulness": {
+      "pass": true,
+      "violations": [],
+      "unwaived": 0
+    },
+    "placementHonesty": {
+      "pass": true,
+      "violations": [],
+      "unwaived": 0
+    },
+    "selectionCorrectness": {
+      "pass": true,
+      "violations": [],
+      "unwaived": 0
+    },
+    "noSilentDegradation": {
+      "pass": true,
+      "violations": [],
+      "unwaived": 0
+    }
+  },
+  "info": [
+    "mobilenetv2-7: zero-config selected trt-rtx; explicitly ready: cpu, cuda, trt, trt-rtx",
+    "resnet50-v1-12: zero-config selected trt-rtx; explicitly ready: cpu, cuda, trt, trt-rtx",
+    "resnet50-v1-12-qdq: zero-config selected cuda; explicitly ready: cpu, cuda",
+    "all-minilm-l6-v2: zero-config selected trt-rtx; explicitly ready: cpu, cuda, trt, trt-rtx",
+    "all-minilm-l6-v2-quantized: zero-config selected cuda; explicitly ready: cpu, cuda",
+    "convnext-tiny-opset18: zero-config selected trt-rtx; explicitly ready: cpu, cuda, trt, trt-rtx",
+    "yolov4: zero-config selected trt-rtx; explicitly ready: cpu, cuda, trt, trt-rtx",
+    "bertsquad-12: zero-config selected trt-rtx; explicitly ready: cpu, cuda, trt, trt-rtx"
+  ]
+}
