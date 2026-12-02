@@ -171,11 +171,18 @@ internal static class InferencePipeline
             }
         }
 
-        var attempted = string.Join(", ", fallbackChain.Select(f => f.Provider.ToString()));
         return new ExecutionOutcome(
-            false, 1, $"All providers failed at execution: {attempted}",
+            false, 1, AllProvidersFailedMessage(fallbackChain, "execution"),
             null, decision.SelectedProvider!, TimeSpan.Zero, fallbackChain, diagnostics, []);
     }
+
+    /// <summary>
+    /// Names every provider that was tried and why it failed. Without --require-provider the
+    /// exception from a run is caught, so the reason is only kept in the chain; listing the
+    /// providers alone would hide it.
+    /// </summary>
+    internal static string AllProvidersFailedMessage(IEnumerable<FallbackStep> chain, string phase = "execution") =>
+        $"All providers failed at {phase}: " + string.Join("; ", chain.Select(f => $"{f.Provider}: {f.Reason}"));
 
     /// <summary>Ends profiling and records where the profile went and where each node ran.</summary>
     private static IReadOnlyList<NodePlacement> CollectProfile(
@@ -254,9 +261,8 @@ internal static class InferencePipeline
             }
         }
 
-        var attempted = string.Join(", ", fallbackChain.Select(f => f.Provider.ToString()));
         return new OpenSessionOutcome(
-            false, 1, $"All providers failed at session creation: {attempted}",
+            false, 1, AllProvidersFailedMessage(fallbackChain, "session creation"),
             null, decision.SelectedProvider!, fallbackChain);
     }
 
