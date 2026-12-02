@@ -10,7 +10,7 @@ all-minilm-l6-v2-quantized/cuda/run-cold,pass,CUDAExecutionProvider,CPUExecution
 all-minilm-l6-v2-quantized/cuda/run-warm,not-run,,,,no compile leg produced an artifact
 all-minilm-l6-v2-quantized/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 all-minilm-l6-v2-quantized/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-all-minilm-l6-v2-quantized/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library ~/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so
+all-minilm-l6-v2-quantized/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-
 all-minilm-l6-v2-quantized/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 all-minilm-l6-v2-quantized/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 all-minilm-l6-v2-quantized/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
@@ -39,7 +39,7 @@ all-minilm-l6-v2/cuda/run-cold,pass,CUDAExecutionProvider,CPUExecutionProvider;C
 all-minilm-l6-v2/cuda/run-warm,not-run,,,,no compile leg produced an artifact
 all-minilm-l6-v2/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 all-minilm-l6-v2/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-all-minilm-l6-v2/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library ~/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so
+all-minilm-l6-v2/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-
 all-minilm-l6-v2/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 all-minilm-l6-v2/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 all-minilm-l6-v2/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
@@ -68,7 +68,7 @@ bertsquad-12/cuda/run-cold,pass,CUDAExecutionProvider,CPUExecutionProvider;CUDAE
 bertsquad-12/cuda/run-warm,not-run,,,,no compile leg produced an artifact
 bertsquad-12/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 bertsquad-12/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-bertsquad-12/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library ~/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so
+bertsquad-12/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-
 bertsquad-12/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 bertsquad-12/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 bertsquad-12/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
@@ -97,7 +97,7 @@ convnext-tiny-opset18/cuda/run-cold,pass,CUDAExecutionProvider,CUDAExecutionProv
 convnext-tiny-opset18/cuda/run-warm,not-run,,,,no compile leg produced an artifact
 convnext-tiny-opset18/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 convnext-tiny-opset18/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-convnext-tiny-opset18/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library ~/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so
+convnext-tiny-opset18/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-
 convnext-tiny-opset18/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 convnext-tiny-opset18/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 convnext-tiny-opset18/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
@@ -126,7 +126,7 @@ mobilenetv2-7/cuda/run-cold,pass,CUDAExecutionProvider,CUDAExecutionProvider,not
 mobilenetv2-7/cuda/run-warm,not-run,,,,no compile leg produced an artifact
 mobilenetv2-7/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 mobilenetv2-7/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-mobilenetv2-7/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library ~/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so
+mobilenetv2-7/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-
 mobilenetv2-7/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 mobilenetv2-7/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 mobilenetv2-7/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
@@ -155,7 +155,7 @@ resnet50-v1-12-qdq/cuda/run-cold,pass,CUDAExecutionProvider,CPUExecutionProvider
 resnet50-v1-12-qdq/cuda/run-warm,not-run,,,,no compile leg produced an artifact
 resnet50-v1-12-qdq/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 resnet50-v1-12-qdq/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-resnet50-v1-12-qdq/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library ~/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so
+resnet50-v1-12-qdq/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-
 resnet50-v1-12-qdq/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 resnet50-v1-12-qdq/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 resnet50-v1-12-qdq/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
@@ -184,7 +184,7 @@ resnet50-v1-12/cuda/run-cold,pass,CUDAExecutionProvider,CUDAExecutionProvider,no
 resnet50-v1-12/cuda/run-warm,not-run,,,,no compile leg produced an artifact
 resnet50-v1-12/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 resnet50-v1-12/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-resnet50-v1-12/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library ~/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so
+resnet50-v1-12/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-
 resnet50-v1-12/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 resnet50-v1-12/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 resnet50-v1-12/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
@@ -213,7 +213,7 @@ yolov4/cuda/run-cold,pass,CUDAExecutionProvider,CPUExecutionProvider;CUDAExecuti
 yolov4/cuda/run-warm,not-run,,,,no compile leg produced an artifact
 yolov4/migraphx/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 yolov4/migraphx/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-yolov4/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library ~/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-ep.so
+yolov4/migraphx/run-cold,skip,,,,Error: Failed to register EP plugin library: [ErrorCode:Fail] Failed to load library <home>/.local/linml-deps/ep-plugins/migraphx/linml_migraphx_ep/libmigraphx-
 yolov4/migraphx/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 yolov4/openvino/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 yolov4/openvino/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)

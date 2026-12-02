@@ -5,6 +5,6 @@
   "linmlVersion": "0.7.2",
   "harnessSha": "25e58d6ed6d0e55c29069b5094446448a3003892",
   "harnessTree": "feature/model-zoo (#81) at 25e58d6ed6d0e55c29069b5094446448a3003892, frozen",
-  "previousRun": "~/zoo-results/measured-2026-12-01",
+  "previousRun": "<results>/measured-2026-12-01",
   "note": "env.json repo.sha is null: WSL cannot read this worktree's git metadata; the two SHAs above are authoritative."
 }
