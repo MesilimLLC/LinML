@@ -21,16 +21,20 @@ public sealed class OnnxInferenceSession : IInferenceSession
         ModelIdentity model,
         ProviderId provider,
         ILogger logger,
-        bool profilingEnabled = false)
+        bool profilingEnabled = false,
+        string? artifactUse = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         Model = model ?? throw new ArgumentNullException(nameof(model));
         Provider = provider ?? throw new ArgumentNullException(nameof(provider));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _profilingEnabled = profilingEnabled;
+        ArtifactUse = artifactUse;
     }
 
     public ProviderId Provider { get; }
+
+    public string? ArtifactUse { get; }
     public ModelIdentity Model { get; }
     public string? ProfilePath { get; private set; }
 

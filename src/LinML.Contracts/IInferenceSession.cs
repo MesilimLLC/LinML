@@ -24,4 +24,10 @@ public interface IInferenceSession : IDisposable
 
     /// <summary>Path of the ORT profile file, once <see cref="EndProfiling"/> has run.</summary>
     string? ProfilePath { get; }
+
+    /// <summary>
+    /// Whether a compiled artifact was used to create this session, one of
+    /// <see cref="ArtifactUseStates"/>. Null when the implementation does not report it.
+    /// </summary>
+    string? ArtifactUse => null;
 }

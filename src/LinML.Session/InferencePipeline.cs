@@ -25,7 +25,8 @@ internal sealed record ExecutionOutcome(
     TimeSpan Duration,
     List<FallbackStep> FallbackChain,
     List<DiagnosticEntry> Diagnostics,
-    IReadOnlyList<NodePlacement>? NodePlacements = null);
+    IReadOnlyList<NodePlacement>? NodePlacements = null,
+    string? ArtifactUse = null);
 
 /// <summary>Result of opening (but not running) a session, for `serve` startup.</summary>
 internal sealed record OpenSessionOutcome(
@@ -165,7 +166,8 @@ internal static class InferencePipeline
                     ? CollectProfile(attemptSession, diagnostics)
                     : [];
                 return new ExecutionOutcome(
-                    true, 0, null, outputs, attempt, stopwatch.Elapsed, fallbackChain, diagnostics, nodePlacements);
+                    true, 0, null, outputs, attempt, stopwatch.Elapsed, fallbackChain, diagnostics, nodePlacements,
+                    attemptSession.ArtifactUse);
             }
         }
 

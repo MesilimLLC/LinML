@@ -79,6 +79,8 @@ Returned by `linml doctor --json`.
 
 Returned by `linml run --json`. `requestedProvider` is `null` when no `--provider` was given (auto selection, best available); `fallbackOccurred` is then always `false`.
 
+`artifactUse` says whether a compiled artifact was involved: `used` when ORT loaded one for this provider and model, `rejected` when one was cached but ORT refused it (the run then uses the original model), and `none` when no usable artifact was cached. `null` for paths that do not report it (`serve`, the native library). A `used` value says the artifact was loaded, not which of its nodes ran where; use `nodePlacements` for that.
+
 In each entry of `outputs`, `dataType` is the element type of the model's output: `Float32`, `Float16`, `Int64` or `Int32`. `data` carries the values as float32 numbers whatever that type is. Integer outputs are returned only from -16,777,216 to 16,777,216, the range in which every integer survives float32 and the JSON text unchanged. A value outside it fails the run with an error naming the output, so a number is never silently changed. Other output types, such as `double`, `bool`, strings, sequences and maps, also fail with an error naming the output.
 
 ```json
@@ -108,6 +110,7 @@ In each entry of `outputs`, `dataType` is the element type of the model's output
     "name": null
   },
   "runtimeVersion": "1.31.0",
+  "artifactUse": "none",
   "diagnostics": []
 }
 ```

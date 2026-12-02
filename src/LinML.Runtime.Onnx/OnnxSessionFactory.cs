@@ -43,15 +43,18 @@ public sealed class OnnxSessionFactory : IInferenceSessionFactory
         // incompatible artifact falls back to the original model rather than failing.
         string? compiledArtifact = TryFindCompiledArtifact(model, provider, options, epLibraries);
         InferenceSession session;
+        string artifactUse = ArtifactUseStates.None;
         if (compiledArtifact is not null)
         {
             try
             {
                 session = new InferenceSession(compiledArtifact, sessionOptions);
+                artifactUse = ArtifactUseStates.Used;
                 _logger.LogInformation("Session created from AOT-compiled artifact {Artifact}", compiledArtifact);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                artifactUse = ArtifactUseStates.Rejected;
                 _logger.LogWarning("Compiled artifact {Artifact} rejected ({Error}); falling back to original model", compiledArtifact, ex.Message);
                 session = new InferenceSession(model.Path, sessionOptions);
             }
@@ -65,9 +68,19 @@ public sealed class OnnxSessionFactory : IInferenceSessionFactory
         // it fail the next provider's first kernel (see CudaStickyError).
         CudaStickyError.Clear();
 
-        VerifyProviderClaimedNodes(session, provider);
+        try
+        {
+            VerifyProviderClaimedNodes(session, provider);
+        }
+        catch
+        {
+            // The check disposes the session only for its own rejection. Any other failure
+            // would otherwise leave the native session handle with no owner.
+            session.Dispose();
+            throw;
+        }
 
-        return new OnnxInferenceSession(session, model, provider, _logger, enableProfiling);
+        return new OnnxInferenceSession(session, model, provider, _logger, enableProfiling, artifactUse);
     }
 
     /// <summary>
