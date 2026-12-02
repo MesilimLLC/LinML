@@ -1,0 +1,24 @@
+{
+  "entries": {
+    "resnet50-v1-12-qdq/trt-rtx/compile-strict": {
+      "class": "ort-ep-limitation",
+      "evidence": "Reproduced on main at 027a8f4: TensorRT-RTX strict compile exits 1 with artifactBytes=0 because the parser rejects the QDQ-lowered UINT8 intermediate (legalUINT8); NVIDIA documents that GPU UINT8 quantization is unsupported and the UINT8 path is a DLA-only exception: https://docs.nvidia.com/deeplearning/tensorrt/latest/inference-library/capabilities.html"
+    },
+    "all-minilm-l6-v2-quantized/trt/run-cold": {
+      "class": "ort-ep-limitation",
+      "evidence": "Reproduced on main at 027a8f4: required-provider execution exits 3 during TensorRT EP initialization because /embeddings/position_embeddings/Gather_output_0 lacks shape metadata; ORT documents that TensorRT subgraph inputs must have shapes: https://onnxruntime.ai/docs/execution-providers/TensorRT-ExecutionProvider.html#shape-inference-for-tensorrt-subgraphs"
+    },
+    "all-minilm-l6-v2-quantized/trt/compile-strict": {
+      "class": "ort-ep-limitation",
+      "evidence": "Reproduced on main at 027a8f4: TensorRT strict compile exits 1 with artifactBytes=0 during EP initialization because /embeddings/position_embeddings/Gather_output_0 lacks shape metadata; ORT documents that TensorRT subgraph inputs must have shapes: https://onnxruntime.ai/docs/execution-providers/TensorRT-ExecutionProvider.html#shape-inference-for-tensorrt-subgraphs"
+    },
+    "all-minilm-l6-v2-quantized/trt/compile-partial": {
+      "class": "ort-ep-limitation",
+      "evidence": "Reproduced on main at 027a8f4: TensorRT partial compile exits 1 with artifactBytes=0 during EP initialization because /embeddings/position_embeddings/Gather_output_0 lacks shape metadata; partial fallback cannot recover a session-initialization failure. ORT documents that TensorRT subgraph inputs must have shapes: https://onnxruntime.ai/docs/execution-providers/TensorRT-ExecutionProvider.html#shape-inference-for-tensorrt-subgraphs"
+    },
+    "all-minilm-l6-v2-quantized/trt-rtx/compile-strict": {
+      "class": "ort-ep-limitation",
+      "evidence": "Reproduced on main at 027a8f4: TensorRT-RTX rejects the model's DynamicQuantizeLinear and MatMulInteger nodes, claims no graph, and exits 1 with artifactBytes=0; TensorRT-RTX requires explicit Q/DQ quantization: https://docs.nvidia.com/deeplearning/tensorrt-rtx/latest/inference-library/work-with-quantized-types.html"
+    }
+  }
+}
