@@ -177,5 +177,5 @@ Exit codes:
 | 0 | Success |
 | 1 | Execution failure |
 | 2 | Invalid arguments |
-| 3 | Required provider unavailable, or present but unable to run this model (its capability check claimed none of the model's nodes) |
+| 3 | Required provider unavailable on this host, or present but unable to run this model: its session could not be created for this model, or its capability check claimed none of the model's nodes |
 | 4 | Unexpected/internal error |
