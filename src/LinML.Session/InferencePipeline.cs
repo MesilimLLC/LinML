@@ -268,14 +268,15 @@ internal static class InferencePipeline
         ProviderListing.NotListedReason(candidate, installable: ProviderArgs.NotApplicableNote(candidate) is null);
 
     /// <summary>
-    /// Exit-3 message for a required provider whose session could not be used. A provider that
-    /// claimed no nodes is present and working, just unable to run this model, so it is not
-    /// described as unavailable.
+    /// Exit-3 message for a required provider whose session could not be used. Neither case
+    /// says the provider is unavailable: a provider that claimed no nodes is present and working,
+    /// and one that fails to create a session for this model was never shown to be missing from
+    /// the host (a host it cannot run on is reported during selection instead).
     /// </summary>
     internal static string RequiredProviderFailure(ProviderId attempt, Exception ex) =>
         ex is ProviderClaimedNoNodesException
             ? $"Required provider '{attempt}' cannot run this model: {ex.Message}"
-            : $"Required provider '{attempt}' unavailable: {ex.Message}";
+            : $"Required provider '{attempt}' could not create a session for this model: {ex.Message}";
 
     internal static string FormatSelectionFailure(string? failureReason, ProviderId? preferredProvider)
     {
