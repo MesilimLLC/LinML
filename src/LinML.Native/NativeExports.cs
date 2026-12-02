@@ -356,6 +356,7 @@ public static class NativeExports
         {
             var doc = JsonSerializer.Deserialize(inputsText, LinMLJsonContext.Default.InputDocument)
                 ?? throw new InvalidOperationException("inputs JSON parsed as null");
+            InputFiles.RejectInexactIntegers(inputsText);
             inputs = InputFiles.ToTensorInputs(doc);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException or FormatException)

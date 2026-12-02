@@ -42,6 +42,7 @@ The `--inputs` JSON file for `linml run` follows this schema.
 2. **Type matching:** `type` must match the model's expected input type.
 3. **Name matching:** `name` must match a model input name.
 4. **No silent coercion:** Incompatible types or shapes cause an error (exit code 1 or 2).
+5. **Integer range:** `int64` and `int32` inputs are passed to the model as float32, so each value must be an integer from -16,777,216 to 16,777,216. A value outside that range, or a fraction, is an error naming the tensor and the value. A value such as `1.0` is accepted. `float32` inputs are not range-checked.
 
 ## Examples
 
