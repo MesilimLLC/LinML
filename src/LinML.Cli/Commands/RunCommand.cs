@@ -106,7 +106,8 @@ public static class RunCommand
                     Model = modelIdentity,
                     RuntimeVersion = OnnxRuntimeDiagnostics.GetRuntimeVersion(),
                     Diagnostics = outcome.Diagnostics,
-                    NodePlacements = outcome.NodePlacements ?? []
+                    NodePlacements = outcome.NodePlacements ?? [],
+                    ArtifactUse = outcome.ArtifactUse
                 };
 
                 if (json)

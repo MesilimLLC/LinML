@@ -37,6 +37,12 @@ public sealed record InferenceResult
 
     /// <summary>Per-node execution placement from ORT profiling.</summary>
     public IReadOnlyList<NodePlacement> NodePlacements { get; init; } = [];
+
+    /// <summary>
+    /// Whether a compiled artifact was used, one of <see cref="ArtifactUseStates"/>. Null when
+    /// the run did not report it.
+    /// </summary>
+    public string? ArtifactUse { get; init; }
 }
 
 public sealed record FallbackStep
