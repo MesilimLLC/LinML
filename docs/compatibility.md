@@ -71,18 +71,18 @@ results directory on that host; they are not committed.
 | 2 | `dd7ecca`, #85 branch before merge | 70 / 5 / 54 / 24 / 79 | **Pass**, with the five remaining failures classified as `ort-ep-limitation` |
 | 3 | `5288d7b`, `main` with #81 to #86 merged | 48 / 5 / 51 / 24 / 104 | **Pass**, same five failures classified |
 
-What changed between runs 2 and 3 is the compile fix in [#86](https://github.com/MesilimLLC/LinML/pull/86). `compile --allow-partial` no longer caches an artifact when no `EPContext` node was produced. The 22 warm legs that passed in run 2 by loading a rejected passthrough artifact are now `not-run`, and three `unsupported` warm legs became `not-run` for the same reason. Run 3 has fewer passing cells because it no longer counts those warm runs.
+What changed between runs 2 and 3 is the compile fix in [#86](https://github.com/MesilimLLC/LinML/pull/86). `compile --allow-partial` no longer caches an artifact when no `EPContext` node was produced. The 22 warm legs that passed in run 2 after a rejected passthrough artifact fell back to the original model are now `not-run`, and three `unsupported` warm legs became `not-run` for the same reason. Run 3 has fewer passing cells because it no longer counts those warm runs.
 
 The result is:
 
 - **Bertsquad-12** (int64 output) passes on CPU, CUDA, TensorRT and TensorRT-RTX from run 2 onwards.
 - **Quantized all-MiniLM-L6-v2 on TensorRT** fails: ORT's TensorRT EP says the tensor "has no shape specified". Shape inference removes that error, but TensorRT then claims none of the 458 nodes.
 - **Quantized all-MiniLM-L6-v2 and QDQ ResNet-50 on TensorRT-RTX** fail in the TensorRT-RTX parser (`MatMulInteger`, `DynamicQuantizeLinear`, `Cast`).
-- **TensorRT-RTX warm legs** (6) load a compiled artifact with no rejection. Whether the artifact was used is not observable, because `run --json` does not report it.
+- **TensorRT-RTX warm legs** (6) reported no artifact rejection. Whether the artifact was used is not observable, because `run --json` does not report it.
 
 Limits to keep in mind:
 
-- No gate checks warm legs. A warm run that falls back to the original model would still pass, and so would a skipped warm leg. Adding such a rule means a new freeze.
+- Three gates check warm legs. `verdictTruthfulness` requires a passing warm run when strict compilation produced an artifact; `placementHonesty` rejects CPU kernel placement in compiled warm runs on non-CPU providers; and `noSilentDegradation` requires successful warm runs to show requested-provider selection, no provider fallback and actual provider placement. No gate observes cached-artifact use, so a warm run that silently falls back to the original model can still pass. A warm leg without an artifact is `not-run`; that violates `verdictTruthfulness` only when strict compilation reported `compiled`. Adding an artifact-use rule means a new freeze.
 - No control-flow model and no KV-cache decoder are in the corpus.
 - QNN (arm64 only), OpenVINO (no EP devices) and MIGraphX (runtime library not loadable) were skipped on this host.
 
