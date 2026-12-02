@@ -18,7 +18,7 @@ all-minilm-l6-v2-quantized/openvino/run-cold,skip,,,,Error: Provider selection f
 all-minilm-l6-v2-quantized/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 all-minilm-l6-v2-quantized/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 all-minilm-l6-v2-quantized/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-all-minilm-l6-v2-quantized/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here.."
+all-minilm-l6-v2-quantized/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
 all-minilm-l6-v2-quantized/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 all-minilm-l6-v2-quantized/trt-rtx/compile-partial,unsupported,,,,"<ts> [E:onnxruntime:, tensorrt_rtx_execution_provider.h:201 log] [<ts> ERROR] ModelImporter.cpp:140: While parsing node number 610 [MatMulInteger -> ""/encoder/layer.5/intermediate/dense/MatMul_output_0_output_quantized""]:"
 all-minilm-l6-v2-quantized/trt-rtx/compile-strict,fail,,,,"<ts> [E:onnxruntime:, tensorrt_rtx_execution_provider.h:201 log] [<ts> ERROR] ModelImporter.cpp:140: While parsing node number 610 [MatMulInteger -> ""/encoder/layer.5/intermediate/dense/MatMul_output_0_output_quantized""]:"
@@ -47,7 +47,7 @@ all-minilm-l6-v2/openvino/run-cold,skip,,,,Error: Provider selection failed: Pro
 all-minilm-l6-v2/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 all-minilm-l6-v2/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 all-minilm-l6-v2/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-all-minilm-l6-v2/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here.."
+all-minilm-l6-v2/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
 all-minilm-l6-v2/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 all-minilm-l6-v2/trt-rtx/compile-partial,not-run,,,,strict compile produced an artifact
 all-minilm-l6-v2/trt-rtx/compile-strict,pass,,,,
@@ -76,7 +76,7 @@ bertsquad-12/openvino/run-cold,skip,,,,Error: Provider selection failed: Provide
 bertsquad-12/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 bertsquad-12/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 bertsquad-12/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-bertsquad-12/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here.."
+bertsquad-12/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
 bertsquad-12/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 bertsquad-12/trt-rtx/compile-partial,not-run,,,,strict compile produced an artifact
 bertsquad-12/trt-rtx/compile-strict,pass,,,,
@@ -105,7 +105,7 @@ convnext-tiny-opset18/openvino/run-cold,skip,,,,Error: Provider selection failed
 convnext-tiny-opset18/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 convnext-tiny-opset18/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 convnext-tiny-opset18/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-convnext-tiny-opset18/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here.."
+convnext-tiny-opset18/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
 convnext-tiny-opset18/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 convnext-tiny-opset18/trt-rtx/compile-partial,not-run,,,,strict compile produced an artifact
 convnext-tiny-opset18/trt-rtx/compile-strict,pass,,,,
@@ -134,7 +134,7 @@ mobilenetv2-7/openvino/run-cold,skip,,,,Error: Provider selection failed: Provid
 mobilenetv2-7/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 mobilenetv2-7/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 mobilenetv2-7/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-mobilenetv2-7/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here.."
+mobilenetv2-7/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
 mobilenetv2-7/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 mobilenetv2-7/trt-rtx/compile-partial,not-run,,,,strict compile produced an artifact
 mobilenetv2-7/trt-rtx/compile-strict,pass,,,,
@@ -163,7 +163,7 @@ resnet50-v1-12-qdq/openvino/run-cold,skip,,,,Error: Provider selection failed: P
 resnet50-v1-12-qdq/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 resnet50-v1-12-qdq/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 resnet50-v1-12-qdq/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-resnet50-v1-12-qdq/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here.."
+resnet50-v1-12-qdq/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
 resnet50-v1-12-qdq/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 resnet50-v1-12-qdq/trt-rtx/compile-partial,unsupported,,,,"<ts> [E:onnxruntime:, tensorrt_rtx_execution_provider.h:201 log] [<ts> ERROR] ModelImporter.cpp:140: While parsing node number 9 [Cast -> ""data_quantized""]:"
 resnet50-v1-12-qdq/trt-rtx/compile-strict,fail,,,,"<ts> [E:onnxruntime:, tensorrt_rtx_execution_provider.h:201 log] [<ts> ERROR] ModelImporter.cpp:140: While parsing node number 9 [Cast -> ""data_quantized""]:"
@@ -192,7 +192,7 @@ resnet50-v1-12/openvino/run-cold,skip,,,,Error: Provider selection failed: Provi
 resnet50-v1-12/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 resnet50-v1-12/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 resnet50-v1-12/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-resnet50-v1-12/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here.."
+resnet50-v1-12/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
 resnet50-v1-12/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 resnet50-v1-12/trt-rtx/compile-partial,not-run,,,,strict compile produced an artifact
 resnet50-v1-12/trt-rtx/compile-strict,pass,,,,
@@ -221,7 +221,7 @@ yolov4/openvino/run-cold,skip,,,,Error: Provider selection failed: Provider 'Ope
 yolov4/openvino/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 yolov4/qnn/compile-partial,not-run,,,,provider not applicable on this host (run-cold skipped)
 yolov4/qnn/compile-strict,not-run,,,,provider not applicable on this host (run-cold skipped)
-yolov4/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here.."
+yolov4/qnn/run-cold,skip,,,,"Error: Provider selection failed: Provider 'QNNExecutionProvider' is available for linux-arm64 only; this host is x64, so it will not run here. qnn is not applicable on this host: available for linux-arm64 only; this host is x64, so it will not run here."
 yolov4/qnn/run-warm,not-run,,,,provider not applicable on this host (run-cold skipped)
 yolov4/trt-rtx/compile-partial,not-run,,,,strict compile produced an artifact
 yolov4/trt-rtx/compile-strict,pass,,,,
