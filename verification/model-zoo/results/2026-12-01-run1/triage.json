@@ -1,0 +1,64 @@
+{
+  "entries": {
+    "bertsquad-12/auto/run-auto": {
+      "class": "linml-defect",
+      "evidence": "Zero-config run: every provider in the chain (NvTensorRTRTX, Tensorrt, CUDA, OpenVINO, CPU) threw the same System.NullReferenceException during Run. Without --require-provider the exception is caught and reported only as 'All providers failed at execution' (InferencePipeline.cs:158-174), so the text does not show. Mechanism and reproduction: see bertsquad-12/cpu/run-cold."
+    },
+    "bertsquad-12/cpu/run-cold": {
+      "class": "linml-defect",
+      "evidence": "LinML output extraction throws NullReferenceException after the ORT run returns. OnnxInferenceSession.Run (src/LinML.Runtime.Onnx/OnnxInferenceSession.cs:61-64) calls result.AsTensor<float>() on every output and dereferences tensor.Dimensions. bertsquad-12 has an int64 output, unique_ids:0 (linml inspect --json), so the cast yields no tensor. Reproduced on CPU by hand with the frozen inputs: with --require-provider the message is 'Error: Object reference not set to an instance of an object.'; without it, 'All providers failed at execution: CPUExecutionProvider'. The float-only corpus models do not hit this. Not yet confirmed against ORT 1.32 source that AsTensor<float> returns null for a non-float value; a regression test with an int64 output will confirm it."
+    },
+    "bertsquad-12/cpu/run-warm": {
+      "class": "linml-defect",
+      "evidence": "Same LinML output-extraction NullReferenceException as bertsquad-12/cpu/run-cold (OnnxInferenceSession.cs:61-64; int64 output unique_ids:0). The CPU compile leg was passthrough, so the warm leg ran the original model."
+    },
+    "bertsquad-12/cuda/run-cold": {
+      "class": "linml-defect",
+      "evidence": "Same LinML output-extraction NullReferenceException as bertsquad-12/cpu/run-cold (OnnxInferenceSession.cs:61-64; int64 output unique_ids:0)."
+    },
+    "bertsquad-12/cuda/run-warm": {
+      "class": "linml-defect",
+      "evidence": "Same LinML output-extraction NullReferenceException as bertsquad-12/cpu/run-cold (OnnxInferenceSession.cs:61-64; int64 output unique_ids:0)."
+    },
+    "bertsquad-12/trt/run-cold": {
+      "class": "linml-defect",
+      "evidence": "Same LinML output-extraction NullReferenceException as bertsquad-12/cpu/run-cold (OnnxInferenceSession.cs:61-64; int64 output unique_ids:0). The TensorRT session loaded and ran; the exception comes after the run."
+    },
+    "bertsquad-12/trt/run-warm": {
+      "class": "linml-defect",
+      "evidence": "Two observations. (1) ORT rejected the compiled artifact (compile-partial reported 'no nodes compiled; passthrough artifact') with 'com.microsoft:TRTKernel_graph_tf2onnx_... is not a registered function/op', so LinML fell back to the original model as designed. (2) The fallback then hit the same output-extraction NullReferenceException as bertsquad-12/cpu/run-cold (OnnxInferenceSession.cs:61-64). Reproduced on mobilenetv2-7 outside the results tree: compile-partial writes a 495-byte passthrough artifact containing TRTKernel_graph_main_... nodes, which ORT rejects on warm load. Open follow-up: LinML reports 'no nodes compiled' for a file that references TRTKernel nodes."
+    },
+    "bertsquad-12/trt-rtx/run-cold": {
+      "class": "linml-defect",
+      "evidence": "Same LinML output-extraction NullReferenceException as bertsquad-12/cpu/run-cold (OnnxInferenceSession.cs:61-64; int64 output unique_ids:0). The strict compile for this provider passed (see the verdictTruthfulness violation), so the cold run is not affected by artifact state."
+    },
+    "bertsquad-12/trt-rtx/run-warm": {
+      "class": "linml-defect",
+      "evidence": "Same LinML output-extraction NullReferenceException as bertsquad-12/cpu/run-cold (OnnxInferenceSession.cs:61-64; int64 output unique_ids:0). The artifact from bertsquad-12/trt-rtx/compile-strict loaded; the exception comes after the warm run returns."
+    },
+    "gate:verdictTruthfulness:bertsquad-12/trt-rtx": {
+      "class": "linml-defect",
+      "evidence": "The strict compile (bertsquad-12/trt-rtx/compile-strict) passed, so an artifact exists, and the warm run failed with the output-extraction NullReferenceException (OnnxInferenceSession.cs:61-64; int64 output unique_ids:0). The fault is in LinML, not in the artifact or in TensorRT-RTX. Not waived: this entry sets no reclassify flag, so the violation still counts against the gate."
+    },
+    "resnet50-v1-12-qdq/trt-rtx/compile-strict": {
+      "class": "ort-ep-limitation",
+      "evidence": "TensorRT-RTX ONNX parser fails on node 9, Cast -> data_quantized (tensorrt_rtx_execution_provider.h:201; ModelImporter.cpp:140 'While parsing node number 9'; ModelImporter.cpp:559 parseNode). Compile exits 1. The same model's trt-rtx run legs report unsupported (LinML: claimed none of the model's nodes), so the failure is at parsing, not at placement."
+    },
+    "all-minilm-l6-v2-quantized/trt-rtx/compile-strict": {
+      "class": "ort-ep-limitation",
+      "evidence": "TensorRT-RTX ONNX parser rejects MatMulInteger (node 610, /encoder/layer.5/intermediate/dense/MatMul; onnxOpCheckers.cpp:1140 checkMatMulInteger) and then DynamicQuantizeLinear (node 619). Compile exits 1. The same model's trt-rtx run legs report unsupported (claimed none of the model's nodes), consistent with the parser refusing the quantized ops."
+    },
+    "all-minilm-l6-v2-quantized/trt/compile-strict": {
+      "class": "ort-ep-limitation",
+      "evidence": "ORT TensorRT EP fails during GetSupportedList (tensorrt_execution_provider.cc:2344): 'TensorRT input: /embeddings/position_embeddings/Gather_output_0 has no shape specified. Please run shape inference on the onnx model first.' The admitted model file does not carry shape info for that tensor. Open question: whether LinML should run shape inference before handing the model to ORT. Not tested here."
+    },
+    "all-minilm-l6-v2-quantized/trt/compile-partial": {
+      "class": "ort-ep-limitation",
+      "evidence": "Same ORT TensorRT EP failure as all-minilm-l6-v2-quantized/trt/compile-strict (GetSupportedList, 'has no shape specified ... run shape inference'). Also fails on its own, so --allow-partial cannot route around it."
+    },
+    "all-minilm-l6-v2-quantized/trt/run-cold": {
+      "class": "ort-ep-limitation",
+      "evidence": "Same ORT TensorRT EP failure as all-minilm-l6-v2-quantized/trt/compile-strict ('TensorRT input: /embeddings/position_embeddings/Gather_output_0 has no shape specified ... run shape inference'). Surfaces as exit 3 under --require-provider: 'Required provider TensorrtExecutionProvider unavailable: ...'. LinML's wording 'unavailable' is misleading here: the provider is installed and fails on this model. Noted as a LinML message follow-up."
+    }
+  }
+}

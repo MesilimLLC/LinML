@@ -1,0 +1,24 @@
+{
+  "entries": {
+    "resnet50-v1-12-qdq/trt-rtx/compile-strict": {
+      "class": "ort-ep-limitation",
+      "evidence": "TensorRT-RTX ONNX parser fails on node 9, Cast -> data_quantized (tensorrt_rtx_execution_provider.h:201; ModelImporter.cpp:140 'While parsing node number 9'; ModelImporter.cpp:559 parseNode). Compile exits 1. The same model's trt-rtx run legs report unsupported (LinML: claimed none of the model's nodes), so the failure is at parsing, not at placement. Same error line as the first measured run."
+    },
+    "all-minilm-l6-v2-quantized/trt-rtx/compile-strict": {
+      "class": "ort-ep-limitation",
+      "evidence": "TensorRT-RTX ONNX parser rejects MatMulInteger (node 610, /encoder/layer.5/intermediate/dense/MatMul; onnxOpCheckers.cpp:1140 checkMatMulInteger) and then DynamicQuantizeLinear (node 619). Compile exits 1. The same model's trt-rtx run legs report unsupported (claimed none of the model's nodes), consistent with the parser refusing the quantized ops. Same error line as the first measured run."
+    },
+    "all-minilm-l6-v2-quantized/trt/compile-strict": {
+      "class": "ort-ep-limitation",
+      "evidence": "ORT TensorRT EP fails during GetSupportedList (tensorrt_execution_provider.cc:2344): 'TensorRT input: /embeddings/position_embeddings/Gather_output_0 has no shape specified. Please run shape inference on the onnx model first.' Same error line as the first measured run. Checked outside the run: a shape-inferred copy of the model (ORT symbolic_shape_infer) removes this error, and the TensorRT EP then claims none of the 458 nodes, so shape inference does not make the model run on TensorRT."
+    },
+    "all-minilm-l6-v2-quantized/trt/compile-partial": {
+      "class": "ort-ep-limitation",
+      "evidence": "Same ORT TensorRT EP failure as all-minilm-l6-v2-quantized/trt/compile-strict (GetSupportedList, 'has no shape specified ... run shape inference'). It also fails on its own, so --allow-partial cannot route around it. Same error line as the first measured run."
+    },
+    "all-minilm-l6-v2-quantized/trt/run-cold": {
+      "class": "ort-ep-limitation",
+      "evidence": "Same ORT TensorRT EP failure as all-minilm-l6-v2-quantized/trt/compile-strict. Surfaces as exit 3 under --require-provider: 'Required provider TensorrtExecutionProvider unavailable: ...'. LinML's wording 'unavailable' is misleading here: the provider is installed and fails on this model. Noted as a LinML message follow-up. Same error line as the first measured run."
+    }
+  }
+}
