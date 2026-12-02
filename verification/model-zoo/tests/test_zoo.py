@@ -203,6 +203,11 @@ def test_real_claimed_no_nodes_message_is_unsupported():
 # ------------------------------------------------------------------ freeze
 
 
+def test_checkout_matches_committed_freeze():
+    state = zoo.freeze_state()
+    assert state["frozen"], state["reason"]
+
+
 def test_unfrozen_program_refuses_measured_runs(tmp_path, monkeypatch):
     monkeypatch.setattr(zoo, "FREEZE_PATH", tmp_path / "freeze.json")
     assert zoo.freeze_state()["frozen"] is False

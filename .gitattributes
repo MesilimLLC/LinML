@@ -27,3 +27,7 @@
 
 # Shell scripts
 *.sh text eol=lf
+
+# The model-zoo freeze hashes these two files with CRLF line endings.
+verification/model-zoo/corpus.json text eol=crlf
+verification/model-zoo/thresholds.json text eol=crlf
