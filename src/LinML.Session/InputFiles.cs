@@ -36,13 +36,73 @@ internal static class InputFiles
         return ParseInputs(inputsJson);
     }
 
+    /// <summary>
+    /// Largest magnitude at which every integer is exact in float32 and in its JSON text. Inputs
+    /// are carried as float32, so an integer tensor beyond it would be silently rounded.
+    /// </summary>
+    internal const long LargestExactIntegerInput = 1L << 24;
+
     /// <summary>Parse an inputs JSON document (file content or `serve` request line).</summary>
     public static List<TensorInput> ParseInputs(string inputsJson)
     {
         var inputDoc = JsonSerializer.Deserialize(inputsJson, LinMLJsonContext.Default.InputDocument)
             ?? throw new InvalidOperationException("Failed to parse inputs JSON");
 
+        RejectInexactIntegers(inputsJson);
         return ToTensorInputs(inputDoc);
+    }
+
+    /// <summary>
+    /// Fails when an int64 or int32 input holds a value that float32 cannot carry exactly. The
+    /// check reads the raw JSON, because the float32 data that the document keeps has already
+    /// rounded such a value.
+    /// </summary>
+    internal static void RejectInexactIntegers(string inputsJson)
+    {
+        using var doc = JsonDocument.Parse(inputsJson);
+        if (!doc.RootElement.TryGetProperty("tensors", out var tensors) || tensors.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        int index = 0;
+        foreach (var tensor in tensors.EnumerateArray())
+        {
+            // Malformed entries are reported by ToTensorInputs, with its own messages.
+            if (tensor.ValueKind != JsonValueKind.Object)
+            {
+                index++;
+                continue;
+            }
+
+            string name = tensor.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "";
+            string type = tensor.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? "" : "";
+            bool integer = type.Length > 0 && ParseDataType(type) is TensorDataType.Int64 or TensorDataType.Int32;
+            if (integer && tensor.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var value in data.EnumerateArray())
+                {
+                    if (!IsExactIntegerInput(value))
+                    {
+                        throw new ArgumentException(
+                            $"tensors[{index}] '{name}' holds {value.GetRawText()}. Integer inputs are passed to the model as float32, " +
+                            $"which carries integers exactly only from {-LargestExactIntegerInput} to {LargestExactIntegerInput}.");
+                    }
+                }
+            }
+
+            index++;
+        }
+    }
+
+    private static bool IsExactIntegerInput(JsonElement value)
+    {
+        if (!value.TryGetDouble(out double d))
+        {
+            return false;
+        }
+
+        return d == Math.Floor(d) && Math.Abs(d) <= LargestExactIntegerInput;
     }
 
     /// <summary>Map a parsed inputs document to tensor inputs. Shared by the CLI and the native library.</summary>
