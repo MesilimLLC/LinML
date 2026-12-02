@@ -68,4 +68,3 @@ bindings/python/linml/_native/
 bindings/rust/target/
 
 artifacts/model-zoo/
-verification/model-zoo/
