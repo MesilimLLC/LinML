@@ -1,4 +1,5 @@
 using LinML.Contracts;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -60,7 +61,7 @@ internal static class InputFiles
     internal static void RejectInexactIntegers(string inputsJson)
     {
         using var doc = JsonDocument.Parse(inputsJson);
-        if (!doc.RootElement.TryGetProperty("tensors", out var tensors) || tensors.ValueKind != JsonValueKind.Array)
+        if (!TryGetProperty(doc.RootElement, "tensors", out var tensors) || tensors.ValueKind != JsonValueKind.Array)
         {
             return;
         }
@@ -75,10 +76,9 @@ internal static class InputFiles
                 continue;
             }
 
-            string name = tensor.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "";
-            string type = tensor.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? "" : "";
-            bool integer = type.Length > 0 && ParseDataType(type) is TensorDataType.Int64 or TensorDataType.Int32;
-            if (integer && tensor.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+            string name = TryGetProperty(tensor, "name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "";
+            bool integer = TryGetProperty(tensor, "type", out var t) && t.ValueKind == JsonValueKind.String && IsIntegerTypeName(t.GetString()!);
+            if (integer && TryGetProperty(tensor, "data", out var data) && data.ValueKind == JsonValueKind.Array)
             {
                 foreach (var value in data.EnumerateArray())
                 {
@@ -95,14 +95,89 @@ internal static class InputFiles
         }
     }
 
-    private static bool IsExactIntegerInput(JsonElement value)
+    /// <summary>
+    /// Whether a JSON number is an integer with magnitude at most <see cref="LargestExactIntegerInput"/>,
+    /// decided from its text. Going through a double first would turn 1.0000000000000001 into 1.0.
+    /// </summary>
+    private static bool IsExactIntegerInput(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Number && IsExactIntegerText(value.GetRawText());
+
+    internal static bool IsExactIntegerText(string text)
     {
-        if (!value.TryGetDouble(out double d))
+        int exponent = 0;
+        string mantissa = text;
+        int e = text.IndexOfAny(new[] { 'e', 'E' });
+        if (e >= 0)
         {
-            return false;
+            if (!int.TryParse(text.AsSpan(e + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponent))
+            {
+                return false;
+            }
+
+            mantissa = text[..e];
         }
 
-        return d == Math.Floor(d) && Math.Abs(d) <= LargestExactIntegerInput;
+        if (mantissa.StartsWith('-'))
+        {
+            mantissa = mantissa[1..];
+        }
+
+        int dot = mantissa.IndexOf('.');
+        string digits = dot < 0 ? mantissa : mantissa[..dot] + mantissa[(dot + 1)..];
+        long point = (dot < 0 ? mantissa.Length : dot) + (long)exponent; // digits before the decimal point
+
+        string significant = digits.TrimStart('0');
+        if (significant.Length == 0)
+        {
+            return true; // zero
+        }
+
+        long pointInSignificant = point - (digits.Length - significant.Length);
+        if (pointInSignificant <= 0 || pointInSignificant > 8)
+        {
+            return false; // below one, or more integer digits than the limit can have
+        }
+
+        for (int i = (int)pointInSignificant; i < significant.Length; i++)
+        {
+            if (significant[i] != '0')
+            {
+                return false; // a fraction
+            }
+        }
+
+        long magnitude = 0;
+        for (int i = 0; i < pointInSignificant; i++)
+        {
+            magnitude = (magnitude * 10) + (i < significant.Length ? significant[i] - '0' : 0);
+        }
+
+        return magnitude <= LargestExactIntegerInput;
+    }
+
+    private static bool IsIntegerTypeName(string type) =>
+        type.ToLowerInvariant() is "int64" or "long" or "int32" or "int";
+
+    /// <summary>
+    /// Finds a property by name without regard to case, as the deserializer does. Returns false
+    /// for anything that is not an object.
+    /// </summary>
+    private static bool TryGetProperty(JsonElement obj, string name, out JsonElement value)
+    {
+        if (obj.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in obj.EnumerateObject())
+            {
+                if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    value = property.Value;
+                    return true;
+                }
+            }
+        }
+
+        value = default;
+        return false;
     }
 
     /// <summary>Map a parsed inputs document to tensor inputs. Shared by the CLI and the native library.</summary>
