@@ -66,3 +66,6 @@ bindings/python/linml/_native/
 
 # Rust
 bindings/rust/target/
+
+artifacts/model-zoo/
+verification/model-zoo/
