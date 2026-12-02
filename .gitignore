@@ -35,6 +35,10 @@ evidence/
 *.run.json
 provenance.json
 
+# Curated model-zoo evidence (verification/model-zoo/results) is committed
+!verification/model-zoo/results/**/provenance.json
+!verification/model-zoo/results/**/cells.csv
+
 # Test results
 TestResults/
 *.trx

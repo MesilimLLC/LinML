@@ -7,6 +7,7 @@ A sanitized summary of the three counted runs in [`docs/compatibility.md`](../..
 - `gates.json`: the six gate results, as gated.
 - `triage.json`: the class and evidence for each failing cell, if the run has any.
 - `cells.csv`: one row per planned cell with its status, selected provider, providers that ran profiled kernels, artifact use and a short reason.
+- `notes.md`, where a run's counts need explaining. Run 3 has one.
 
 Not included: the raw per-cell JSON (verdicts plus full stderr). It is several megabytes per run and stays with the run on the reference host. Local paths and the host name are removed from every file here.
 

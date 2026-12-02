@@ -1,0 +1,9 @@
+{
+  "linmlSourceSha": "8c25263fc35d672b4e24b9d54a3d015adb3a6603",
+  "linmlSourceTree": "origin/main at 8c25263fc35d672b4e24b9d54a3d015adb3a6603 (includes #82, #83, #84)",
+  "linmlBinary": "linml",
+  "linmlVersion": "0.7.2",
+  "harnessSha": "25e58d6ed6d0e55c29069b5094446448a3003892",
+  "harnessTree": "feature/model-zoo (#81) at 25e58d6ed6d0e55c29069b5094446448a3003892, frozen",
+  "note": "env.json repo.sha is null: WSL cannot read this worktree's git metadata; the two SHAs above are authoritative."
+}
