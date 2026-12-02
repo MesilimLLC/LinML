@@ -2,7 +2,7 @@
 
 Phases 1–3 of [MesilimLLC/LinML#73](https://github.com/MesilimLLC/LinML/issues/73): a pinned corpus of real ONNX models, a harness that runs them through the shipped CLI, and pre-registered gates that turn the results into a pass/fail verdict.
 
-> **Status: approved, not frozen.** `corpus.json` and `thresholds.json` were approved on 2026-12-01 as decision rules, not results. Every run is labeled rehearsal until a maintainer freezes the program (see [Freezing](#freezing)).
+> **Status: frozen at `25e58d6` (2026-12-01).** `corpus.json`, `thresholds.json` and `zoo.py` are pinned in `freeze.json`. Three measured runs are recorded in [`docs/compatibility.md`](../../docs/compatibility.md#measured-model-zoo-runs). Editing a pinned file un-freezes the program (see [Freezing](#freezing)).
 
 A green fixture suite is a contract claim; a green model zoo is a field claim. This directory gathers evidence for the second. It is not a benchmark and it does not distribute models.
 
@@ -14,7 +14,7 @@ A green fixture suite is a contract claim; a green model zoo is a field claim. T
 | `thresholds.json` | The provider list, repetition count and the six RFC gates in machine-readable form. |
 | `zoo.py` | Harness: `admit`, `run`, `gate`, `freeze`. Python 3.10+, standard library only. |
 | `tests/` | Unit and end-to-end tests against a scriptable fake `linml` (`pytest verification/model-zoo/tests`). |
-| `freeze.json` | Absent until freeze. Pins the hashes of the three files above. |
+| `freeze.json` | Pins the hashes of the three files above (frozen 2026-12-01 by a maintainer). |
 
 ## Corpus
 
