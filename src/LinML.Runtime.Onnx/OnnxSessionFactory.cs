@@ -68,7 +68,17 @@ public sealed class OnnxSessionFactory : IInferenceSessionFactory
         // it fail the next provider's first kernel (see CudaStickyError).
         CudaStickyError.Clear();
 
-        VerifyProviderClaimedNodes(session, provider);
+        try
+        {
+            VerifyProviderClaimedNodes(session, provider);
+        }
+        catch
+        {
+            // The check disposes the session only for its own rejection. Any other failure
+            // would otherwise leave the native session handle with no owner.
+            session.Dispose();
+            throw;
+        }
 
         return new OnnxInferenceSession(session, model, provider, _logger, enableProfiling, artifactUse);
     }

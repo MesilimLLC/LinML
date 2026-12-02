@@ -110,6 +110,7 @@ In each entry of `outputs`, `dataType` is the element type of the model's output
     "name": null
   },
   "runtimeVersion": "1.31.0",
+  "artifactUse": "none",
   "diagnostics": []
 }
 ```
