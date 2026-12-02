@@ -56,8 +56,35 @@ The probe fixture is a contract check. Field verification over real models (opse
 spread, QDQ and QOperator quantization, dynamic shapes, large graphs) lives in
 [`verification/model-zoo/`](../verification/model-zoo/README.md): a pinned corpus, a
 child-isolated matrix harness over `run` / `compile` / `cache`, and pre-registered gates
-([#73](https://github.com/MesilimLLC/LinML/issues/73)). The corpus and thresholds were approved on
-2026-12-01 but are not yet frozen, so no matrix results are recorded here yet.
+([#73](https://github.com/MesilimLLC/LinML/issues/73)). The program was frozen on 2026-12-01, and
+its measured runs are summarised below.
+
+### Measured model-zoo runs
+
+Three counted runs on the reference host (RTX 5070, WSL2 Ubuntu 26.04, ORT 1.32), all against the
+frozen harness `25e58d6`, eight corpus models, and the six pre-registered gates. Each run has a
+results directory on that host; they are not committed.
+
+| Run | `linml` build | Cells (pass / fail / unsupported / skip / not-run) | Gate |
+| --- | --- | --- | --- |
+| 1 | `8c25263`, merge of `main` `2a697b9` into the model-zoo branch (no source differences) | 61 / 14 / 54 / 24 / 79 | **Fail**: `verdictTruthfulness` on `bertsquad-12/trt-rtx`, caused by an output-extraction `NullReferenceException` for int64 outputs ([#85](https://github.com/MesilimLLC/LinML/pull/85)) |
+| 2 | `dd7ecca`, #85 branch before merge | 70 / 5 / 54 / 24 / 79 | **Pass**, with the five remaining failures classified as `ort-ep-limitation` |
+| 3 | `5288d7b`, `main` with #81 to #86 merged | 48 / 5 / 51 / 24 / 104 | **Pass**, same five failures classified |
+
+What changed between runs 2 and 3 is the compile fix in [#86](https://github.com/MesilimLLC/LinML/pull/86). `compile --allow-partial` no longer caches an artifact when no `EPContext` node was produced. The 22 warm legs that passed in run 2 by loading a rejected passthrough artifact are now `not-run`, and three `unsupported` warm legs became `not-run` for the same reason. Run 3 has fewer passing cells because it no longer counts those warm runs.
+
+The result is:
+
+- **Bertsquad-12** (int64 output) passes on CPU, CUDA, TensorRT and TensorRT-RTX from run 2 onwards.
+- **Quantized all-MiniLM-L6-v2 on TensorRT** fails: ORT's TensorRT EP says the tensor "has no shape specified". Shape inference removes that error, but TensorRT then claims none of the 458 nodes.
+- **Quantized all-MiniLM-L6-v2 and QDQ ResNet-50 on TensorRT-RTX** fail in the TensorRT-RTX parser (`MatMulInteger`, `DynamicQuantizeLinear`, `Cast`).
+- **TensorRT-RTX warm legs** (6) load a compiled artifact with no rejection. Whether the artifact was used is not observable, because `run --json` does not report it.
+
+Limits to keep in mind:
+
+- No gate checks warm legs. A warm run that falls back to the original model would still pass, and so would a skipped warm leg. Adding such a rule means a new freeze.
+- No control-flow model and no KV-cache decoder are in the corpus.
+- QNN (arm64 only), OpenVINO (no EP devices) and MIGraphX (runtime library not loadable) were skipped on this host.
 
 ### Compile evidence matrix (reference host: RTX 5070, WSL2, ORT 1.32, 2026-11-29)
 
