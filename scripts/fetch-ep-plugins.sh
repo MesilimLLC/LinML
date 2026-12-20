@@ -4,7 +4,7 @@
 # ~/.local/linml-deps/ep-plugins/:
 #
 #   trt-rtx   NvTensorRTRTXExecutionProvider (NVIDIA). The wheel bundles the EP
-#             plugin .so AND the TensorRT-RTX 1.7.1 runtime libraries, so no
+#             plugin .so AND the TensorRT-RTX 1.8.1 runtime libraries, so no
 #             separate TensorRT-RTX SDK install is needed. x86_64 hosts get the
 #             x86_64 wheel; Linux aarch64 (SBSA) hosts get the aarch64 wheel.
 #   openvino  OpenVINOExecutionProvider (Intel onnxruntime-ep-openvino). The
@@ -43,14 +43,14 @@ TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
 # The TensorRT-RTX runtime the trt-rtx wheels bundle (same on both architectures).
-TRT_RTX_RUNTIME_VERSION="1.7.1"
+TRT_RTX_RUNTIME_VERSION="1.8.1"
 TRT_RTX_RUNTIME="libtensorrt_rtx.so.${TRT_RTX_RUNTIME_VERSION}"
 
 fetch_trt_rtx() {
     local OUT="$DEPS/ep-plugins/trt-rtx/onnxruntime_ep_nv_tensorrt_rtx"
-    local WHEEL_URL="https://files.pythonhosted.org/packages/6b/ea/033a6d73b74a443cbf67247e3700b2a2f5076b37af4b00e433fbbd46fa6d/onnxruntime_ep_nv_tensorrt_rtx_cu13-0.5.0-py3-none-manylinux_2_28_x86_64.whl"
-    local WHEEL_SHA256="32f575c633d171b4edf4b53d3bb22b72a6c9c0a850d2982ce9a788a5d40d3298"
-    local WHEEL_NAME="onnxruntime_ep_nv_tensorrt_rtx_cu13-0.5.0-py3-none-manylinux_2_28_x86_64.whl"
+    local WHEEL_URL="https://files.pythonhosted.org/packages/f1/ea/0a3745665c0ee6ffda61120622a146936303a92a22e005216fa3dd02e0b4/onnxruntime_ep_nv_tensorrt_rtx_cu13-0.5.1-py3-none-manylinux_2_28_x86_64.whl"
+    local WHEEL_SHA256="bc3cc1e7bf58ccd6d7255eb15d61cac81c3e4517974bac025f9252bb8433bcee"
+    local WHEEL_NAME="onnxruntime_ep_nv_tensorrt_rtx_cu13-0.5.1-py3-none-manylinux_2_28_x86_64.whl"
     local TMP="$TMP_ROOT/trt-rtx"
 
     echo "=== LinML EP plugin fetch (TensorRT-RTX) ==="
@@ -102,7 +102,7 @@ PYEOF
             ln -s "${lib}.so.${TRT_RTX_RUNTIME_VERSION}" "$STAGE/${lib}.so.1"
         fi
     done
-    # The CUDA runtime is patch-versioned (libcudart.so.13.4.36 in 0.5.0); link
+    # The CUDA runtime is patch-versioned (libcudart.so.13.5.18 in 0.5.1); link
     # whatever patch version the wheel ships, as fetch_trt_rtx_arm64 does.
     local cudart
     if [ ! -e "$STAGE/libcudart.so.13" ]; then
@@ -130,9 +130,9 @@ PYEOF
 
 fetch_trt_rtx_arm64() {
     local OUT="$DEPS/ep-plugins/trt-rtx-arm64/onnxruntime_ep_nv_tensorrt_rtx"
-    local WHEEL_URL="https://files.pythonhosted.org/packages/9c/5e/9b63610651a0f5d2c8712b84f64c8cee3b3b83564cc20be207d00272d982/onnxruntime_ep_nv_tensorrt_rtx_cu13-0.5.0-py3-none-manylinux_2_35_aarch64.whl"
-    local WHEEL_SHA256="1f0bb2b89bb3dfd43096fccb8ec1f581c266c5852c4e6ba672b7bf790c8c96c2"
-    local WHEEL_NAME="onnxruntime_ep_nv_tensorrt_rtx_cu13-0.5.0-py3-none-manylinux_2_35_aarch64.whl"
+    local WHEEL_URL="https://files.pythonhosted.org/packages/65/01/9abf3a8fcd958a41b39ae31e3f65dad372f23eb6941bbce0835d8ef011d9/onnxruntime_ep_nv_tensorrt_rtx_cu13-0.5.1-py3-none-manylinux_2_35_aarch64.whl"
+    local WHEEL_SHA256="e6119dcfa3b49793bed3f7be542bfe3b8d55e68acf68b6e9af54e2d2e0c6badc"
+    local WHEEL_NAME="onnxruntime_ep_nv_tensorrt_rtx_cu13-0.5.1-py3-none-manylinux_2_35_aarch64.whl"
     local TMP="$TMP_ROOT/trt-rtx"
 
     echo "=== LinML EP plugin fetch (TensorRT-RTX) ==="

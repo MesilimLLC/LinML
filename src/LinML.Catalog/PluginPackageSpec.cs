@@ -163,15 +163,15 @@ internal static class KnownPlugins
     // virtual PCI bus mapping; see docs/compatibility.md. The wheel has no version
     // manifest, so its versioned TensorRT-RTX runtime marks the build: a 0.4.0
     // install (TensorRT-RTX 1.6.1) in the same directory is replaced.
-    // The TensorRT-RTX runtime the 0.5.0 wheels bundle (both architectures).
-    private const string TensorrtRtxRuntimeMarker = "libtensorrt_rtx.so.1.7.1";
+    // The TensorRT-RTX runtime the 0.5.1 wheels bundle (both architectures).
+    private const string TensorrtRtxRuntimeMarker = "libtensorrt_rtx.so.1.8.1";
 
     internal static readonly PluginPackageSpec TensorrtRtxLinuxX64 = new(
         Id: ProviderId.TensorrtRtx,
         RegistrationName: "NvTensorRTRTXExecutionProvider",
-        Version: "0.5.0",
-        WheelUrl: new Uri("https://files.pythonhosted.org/packages/6b/ea/033a6d73b74a443cbf67247e3700b2a2f5076b37af4b00e433fbbd46fa6d/onnxruntime_ep_nv_tensorrt_rtx_cu13-0.5.0-py3-none-manylinux_2_28_x86_64.whl"),
-        WheelSha256: "32f575c633d171b4edf4b53d3bb22b72a6c9c0a850d2982ce9a788a5d40d3298",
+        Version: "0.5.1",
+        WheelUrl: new Uri("https://files.pythonhosted.org/packages/f1/ea/0a3745665c0ee6ffda61120622a146936303a92a22e005216fa3dd02e0b4/onnxruntime_ep_nv_tensorrt_rtx_cu13-0.5.1-py3-none-manylinux_2_28_x86_64.whl"),
+        WheelSha256: "bc3cc1e7bf58ccd6d7255eb15d61cac81c3e4517974bac025f9252bb8433bcee",
         PackagePrefix: "onnxruntime_ep_nv_tensorrt_rtx/",
         InstallSubdirectory: Path.Combine("ep-plugins", "trt-rtx", "onnxruntime_ep_nv_tensorrt_rtx"),
         LibraryFileName: "libonnxruntime_providers_nv_tensorrt_rtx.so",
@@ -180,15 +180,15 @@ internal static class KnownPlugins
         VersionMarkerFile: TensorrtRtxRuntimeMarker);
 
     // The same EP for Linux aarch64 (SBSA). Same version and ABI, and the same
-    // bundled TensorRT-RTX 1.7.1 runtime, built for aarch64 (manylinux_2_35, so
+    // bundled TensorRT-RTX 1.8.1 runtime, built for aarch64 (manylinux_2_35, so
     // glibc 2.35 or newer). Installs beside the x64 build, not over it. Not yet
     // verified on aarch64 hardware.
     internal static readonly PluginPackageSpec TensorrtRtxLinuxArm64 = new(
         Id: ProviderId.TensorrtRtx,
         RegistrationName: "NvTensorRTRTXExecutionProvider",
-        Version: "0.5.0",
-        WheelUrl: new Uri("https://files.pythonhosted.org/packages/9c/5e/9b63610651a0f5d2c8712b84f64c8cee3b3b83564cc20be207d00272d982/onnxruntime_ep_nv_tensorrt_rtx_cu13-0.5.0-py3-none-manylinux_2_35_aarch64.whl"),
-        WheelSha256: "1f0bb2b89bb3dfd43096fccb8ec1f581c266c5852c4e6ba672b7bf790c8c96c2",
+        Version: "0.5.1",
+        WheelUrl: new Uri("https://files.pythonhosted.org/packages/65/01/9abf3a8fcd958a41b39ae31e3f65dad372f23eb6941bbce0835d8ef011d9/onnxruntime_ep_nv_tensorrt_rtx_cu13-0.5.1-py3-none-manylinux_2_35_aarch64.whl"),
+        WheelSha256: "e6119dcfa3b49793bed3f7be542bfe3b8d55e68acf68b6e9af54e2d2e0c6badc",
         PackagePrefix: "onnxruntime_ep_nv_tensorrt_rtx/",
         InstallSubdirectory: Path.Combine("ep-plugins", "trt-rtx-arm64", "onnxruntime_ep_nv_tensorrt_rtx"),
         LibraryFileName: "libonnxruntime_providers_nv_tensorrt_rtx.so",
@@ -204,9 +204,9 @@ internal static class KnownPlugins
     internal static readonly PluginPackageSpec TensorrtRtxLinuxX64Cu12 = new(
         Id: ProviderId.TensorrtRtx,
         RegistrationName: "NvTensorRTRTXExecutionProvider",
-        Version: "0.5.0",
-        WheelUrl: new Uri("https://files.pythonhosted.org/packages/da/fa/8c8e2372fd271f88c2be5bbfa49d7f921add3ba64da4f4ac649ccb6d2f87/onnxruntime_ep_nv_tensorrt_rtx_cu12-0.5.0-py3-none-manylinux_2_28_x86_64.whl"),
-        WheelSha256: "0ec24d9202ba3f251940e99f359dbb603783f76d9790a0a2bf4a2399b3d30588",
+        Version: "0.5.1",
+        WheelUrl: new Uri("https://files.pythonhosted.org/packages/b3/40/9ab5f1655da3e18786c68ddc9bae72a0f9f3aea9010e1f6f259523b25497/onnxruntime_ep_nv_tensorrt_rtx_cu12-0.5.1-py3-none-manylinux_2_28_x86_64.whl"),
+        WheelSha256: "16554026c448fd143f12fe25ab75298d5d8e2861d11f4dcd2770c5fdfa4b866d",
         PackagePrefix: "onnxruntime_ep_nv_tensorrt_rtx/",
         InstallSubdirectory: Path.Combine("ep-plugins", "trt-rtx-cu12", "onnxruntime_ep_nv_tensorrt_rtx"),
         LibraryFileName: "libonnxruntime_providers_nv_tensorrt_rtx.so",
