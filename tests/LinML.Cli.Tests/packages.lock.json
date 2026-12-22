@@ -205,11 +205,11 @@
       "linml": {
         "type": "Project",
         "dependencies": {
-          "LinML.Catalog": "[0.7.4, )",
-          "LinML.Contracts": "[0.7.4, )",
-          "LinML.Policy": "[0.7.4, )",
-          "LinML.Runtime.Onnx": "[0.7.4, )",
-          "LinML.Session": "[0.7.4, )",
+          "LinML.Catalog": "[0.7.5, )",
+          "LinML.Contracts": "[0.7.5, )",
+          "LinML.Policy": "[0.7.5, )",
+          "LinML.Runtime.Onnx": "[0.7.5, )",
+          "LinML.Session": "[0.7.5, )",
           "Microsoft.Extensions.Logging.Console": "[10.0.0, )",
           "System.CommandLine": "[2.0.12, )"
         }
@@ -217,7 +217,7 @@
       "linml.catalog": {
         "type": "Project",
         "dependencies": {
-          "LinML.Contracts": "[0.7.4, )",
+          "LinML.Contracts": "[0.7.5, )",
           "Microsoft.ML.OnnxRuntime.Managed": "[1.32.0, )"
         }
       },
@@ -227,15 +227,15 @@
       "linml.policy": {
         "type": "Project",
         "dependencies": {
-          "LinML.Contracts": "[0.7.4, )",
+          "LinML.Contracts": "[0.7.5, )",
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.0, )"
         }
       },
       "linml.runtime.onnx": {
         "type": "Project",
         "dependencies": {
-          "LinML.Catalog": "[0.7.4, )",
-          "LinML.Contracts": "[0.7.4, )",
+          "LinML.Catalog": "[0.7.5, )",
+          "LinML.Contracts": "[0.7.5, )",
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.0, )",
           "Microsoft.ML.OnnxRuntime.Gpu": "[1.32.0, )",
           "Microsoft.ML.OnnxRuntime.Managed": "[1.32.0, )"
@@ -244,10 +244,10 @@
       "linml.session": {
         "type": "Project",
         "dependencies": {
-          "LinML.Catalog": "[0.7.4, )",
-          "LinML.Contracts": "[0.7.4, )",
-          "LinML.Policy": "[0.7.4, )",
-          "LinML.Runtime.Onnx": "[0.7.4, )",
+          "LinML.Catalog": "[0.7.5, )",
+          "LinML.Contracts": "[0.7.5, )",
+          "LinML.Policy": "[0.7.5, )",
+          "LinML.Runtime.Onnx": "[0.7.5, )",
           "Microsoft.Extensions.DependencyInjection": "[10.0.0, )",
           "Microsoft.Extensions.Logging.Console": "[10.0.0, )"
         }
