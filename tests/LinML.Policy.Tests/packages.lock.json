@@ -119,7 +119,7 @@
       "linml.policy": {
         "type": "Project",
         "dependencies": {
-          "LinML.Contracts": "[0.7.4, )",
+          "LinML.Contracts": "[0.7.5, )",
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.0, )"
         }
       }
