@@ -134,7 +134,7 @@
       "linml.catalog": {
         "type": "Project",
         "dependencies": {
-          "LinML.Contracts": "[0.6.1, )",
+          "LinML.Contracts": "[0.7.4, )",
           "Microsoft.ML.OnnxRuntime.Managed": "[1.32.0, )"
         }
       },

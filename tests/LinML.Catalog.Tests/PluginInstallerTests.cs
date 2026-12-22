@@ -319,6 +319,7 @@ public class PluginInstallerTests
 
     // Whichever TensorRT-RTX runtime the wheel bundles (1.7.1 in 0.5.0, 1.6.1 in 0.4.0) gets its SONAME link.
     [Theory]
+    [InlineData("1.8.1")]
     [InlineData("1.7.1")]
     [InlineData("1.6.1")]
     public void CreateRequiredSymlinks_CreatesRelativeSonameLinksOnLinux(string runtimeVersion)
