@@ -117,7 +117,9 @@ class TestDotnetEnv(unittest.TestCase):
         self._add_host()
         self._add_runtime("10.0.5")
         os.environ["DOTNET_ROOT"] = "/opt/dotnet"
-        self.assertEqual(get_dotnet_env()["DOTNET_ROOT"], "/opt/dotnet")
+        env = get_dotnet_env()
+        self.assertEqual(env["DOTNET_ROOT"], "/opt/dotnet")
+        self.assertEqual(env["PATH"], f"{self.dotnet}{os.pathsep}/usr/bin")
 
 
 if __name__ == "__main__":
