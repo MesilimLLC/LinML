@@ -8,11 +8,22 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 
+def _has_usable_runtime(dotnet_root: Path) -> bool:
+    """Return True if dotnet_root holds a dotnet host and a .NET 10 runtime, which linml targets.
+
+    The SDK creates ~/.dotnet for first-run sentinel files even when .NET is
+    installed elsewhere, so the directory existing proves nothing.
+    """
+    host = dotnet_root / "dotnet"
+    runtimes = dotnet_root / "shared" / "Microsoft.NETCore.App"
+    return host.is_file() and os.access(host, os.X_OK) and any(runtimes.glob("10.*"))
+
+
 def get_dotnet_env() -> Dict[str, str]:
-    """Return an environment dictionary with DOTNET_ROOT and PATH configured if ~/.dotnet exists."""
+    """Return an environment with DOTNET_ROOT and PATH pointing at ~/.dotnet if it can run linml."""
     env = os.environ.copy()
     user_dotnet = Path.home() / ".dotnet"
-    if user_dotnet.is_dir():
+    if _has_usable_runtime(user_dotnet):
         if "DOTNET_ROOT" not in env:
             env["DOTNET_ROOT"] = str(user_dotnet)
         current_path = env.get("PATH", "")
